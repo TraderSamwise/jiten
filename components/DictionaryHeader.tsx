@@ -137,13 +137,13 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
             })}
           />
         ) : isIndex ? (
-          <View className="flex-1 h-11 justify-center rounded-lg border border-border px-3">
+          <View className="flex-1 min-h-11 justify-center rounded-lg border border-border px-3">
             <Text className="text-muted-foreground">Tap radicals</Text>
           </View>
         ) : (
           <Pressable
             onPress={popToRoot}
-            className="flex-1 h-11 justify-center rounded-lg border border-border px-3 active:opacity-70"
+            className="flex-1 min-h-11 justify-center rounded-lg border border-border px-3 active:opacity-70"
           >
             <Text className="text-muted-foreground">Back to radicals</Text>
           </Pressable>
@@ -153,7 +153,7 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
           onPress={cycleMode}
           accessibilityLabel={`Search mode: ${MODE_NAMES[searchMode]}`}
           hitSlop={8}
-          className="h-10 w-10 items-center justify-center rounded-lg bg-secondary active:opacity-70"
+          className="min-h-10 min-w-10 items-center justify-center rounded-lg bg-secondary active:opacity-70"
         >
           <Text className="text-lg font-bold text-foreground">{MODE_LABELS[searchMode]}</Text>
         </Pressable>

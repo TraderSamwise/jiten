@@ -4064,7 +4064,7 @@ function StudyScreen() {
             <Pressable
               ref={failButtonRef}
               onPress={() => rate(() => handleFail())}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.fail}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.fail}`}
             >
               <Text className="font-medium text-white text-xs">Again</Text>
               {intervalLabels && (
@@ -4074,7 +4074,7 @@ function StudyScreen() {
             <Pressable
               ref={hardButtonRef}
               onPress={() => rate(() => handleHard())}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.hard}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.hard}`}
             >
               <Text className="font-medium text-white text-xs">Hard</Text>
               {intervalLabels && (
@@ -4084,7 +4084,7 @@ function StudyScreen() {
             <Pressable
               ref={passButtonRef}
               onPress={() => rate(() => handlePass(false))}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.pass}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.pass}`}
             >
               <Text className="font-medium text-white text-xs">Good</Text>
               {intervalLabels && (
@@ -4094,7 +4094,7 @@ function StudyScreen() {
             <Pressable
               ref={easyButtonRef}
               onPress={() => rate(() => handleEasy())}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.easy}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.easy}`}
             >
               <Text className="font-medium text-white text-xs">Easy</Text>
               {intervalLabels && (
@@ -4112,7 +4112,7 @@ function StudyScreen() {
               ref={failButtonRef}
               onPress={() => rate(() => handleFail())}
               accessibilityLabel={ratingName("Fail", isFsrsMode && intervalLabels?.again)}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.fail} ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.fail} ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
             >
               <Text className="font-medium text-white">
                 {preSelectedRating === "fail" ? "Fail \u21B5" : "Fail"}
@@ -4131,7 +4131,7 @@ function StudyScreen() {
                   ? ratingName("Easy", isFsrsMode && intervalLabels?.easy)
                   : ratingName("Pass", isFsrsMode && intervalLabels?.good)
               }
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${longPressActive ? RATING_COLORS.held : RATING_COLORS.pass} ${preSelectedRating === "pass" ? "border-2 border-green-300" : ""}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${longPressActive ? RATING_COLORS.held : RATING_COLORS.pass} ${preSelectedRating === "pass" ? "border-2 border-green-300" : ""}`}
             >
               <Text className="font-medium text-white">
                 {longPressActive ? "Easy!" : preSelectedRating === "pass" ? "Pass \u21B5" : "Pass"}
