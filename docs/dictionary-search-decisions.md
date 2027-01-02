@@ -50,20 +50,26 @@ The examples in English were not tried, but for "timing".
 
 ## Half-width letters become whole ones on a phone too (2027-01-02)
 
-`inOneWidth()` in `lib/one-width.ts` makes ﾊﾟﾝ into パン for the search, for titles and names in the book lists, for a
-word said aloud and for the sentence games. It asks for NFKC and then NFC. Hermes, which runs the app on an iPhone, turns a
-half-width ﾞ or ﾟ into a mark that joins nothing in NFKC, so ﾊﾟﾝ has three characters there and no entry is found.
+`inOneWidth()` in `lib/one-width.ts` makes ﾊﾟﾝ into パン for the search for words, counters and kanji, for titles and
+names in the book lists, for a word said aloud and for the sentence games. It asks for NFKC and then NFC. Hermes, which
+runs the app on an iPhone, turns a half-width ﾞ or ﾟ into a mark that joins nothing in NFKC, so ﾊﾟﾝ has three characters
+there and no entry is found.
 
 Measured on a Mac in the `hermes` that React Native 0.81.5 brings, against Node 24:
 
 - **All characters to U+2FFFF, and each kana with each mark, in the four forms.** For Japanese only NFKC with a half-width mark
-  differs. NFC behind it gives what Node gives. The rest are nine answers about letters that came with Unicode 16.
-- **The functions of the app, built for Hermes.** With NFKC alone the search, the titles, the spoken word and the games
+  differs. NFC behind it gives what Node gives. The rest is about five letters that came with Unicode 16.
+- **The functions of the app, built for Hermes.** With NFKC alone the search for words, the titles, the spoken word and the games
   differ for ﾊﾟﾝ, ﾃﾚﾋﾞ and the like. With `inOneWidth()` nothing does.
 - **NFC and NFD have no fault,** so names of files, what is typed in the games, old kana and the voicing of readings
   stay as they are. So do the notes and pictures of a book, where NFKC only meets digits and the ending of a file's name.
 
-Not measured: Android, where Hermes asks Java for the forms. A book keeps its half-width letters on the page.
+Not measured: Android, where Hermes asks Java for the forms.
+
+Not mended, on any device: the search for names takes ﾔﾏﾀﾞ and ｔａｎａｋａ as they are and finds nothing, and a typed answer in
+half-width letters is wrong. A book keeps its half-width letters on the page, and a tap on ﾊﾟﾝ finds nothing. Taps have to be
+measured over the corpus before that changes.
+
 `test/normalize-on-iphone.ts` makes Node answer as the phone does, for tests.
 
 ## An outdated search stops (2027-01-01)

@@ -2,7 +2,7 @@ import { vi } from "vitest";
 
 /**
  * Makes `normalize()` answer as Hermes does on an iPhone: in NFKC a half-width ﾞ or ﾟ becomes a
- * mark that joins nothing. All else is as in Node, as a run of Hermes over all of Unicode showed.
+ * mark that joins nothing. Hermes agrees with Node on all other Japanese text that was compared.
  */
 export function normalizeAsOnIPhone() {
   const normalize = String.prototype.normalize;
