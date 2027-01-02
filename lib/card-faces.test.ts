@@ -171,6 +171,35 @@ describe("the other faces, unchanged", () => {
     } as DictEntry;
     expect(getFaceText(many, "english")).toBe("① tomorrow ② near future");
   });
+
+  it.each([
+    [
+      "has no crude sense behind a plain one",
+      [["dog"], ["rat", "derog, uk"], ["fake"]],
+      "① dog ② fake",
+    ],
+    ["has no number with one sense left", [["pig"], ["fatso", "derog"]], "pig"],
+    ["marks slang", [["risky"], ["cool", "col, sl"]], "① risky ② (slang) cool"],
+    [
+      "keeps a crude sense that comes first",
+      [["to croak", "derog"], ["to tire"]],
+      "① (derogatory) to croak ② to tire",
+    ],
+    [
+      "keeps the only sense",
+      [["those guys", "derog, net-sl"]],
+      "(derogatory, internet slang) those guys",
+    ],
+    ["marks nothing else", [["cat", "uk, abbr"]], "cat"],
+  ])("%s", (_, senses, text) => {
+    const entry = {
+      senses: senses.map(([gloss, misc = null]) => ({
+        glosses: [{ lang: "eng", text: gloss }],
+        misc,
+      })),
+    } as DictEntry;
+    expect(getFaceText(entry, "english")).toBe(text);
+  });
 });
 
 describe("the sides of a card", () => {
@@ -311,27 +340,20 @@ describe("what a card can actually show", () => {
 });
 
 describe("linesOfMeaning", () => {
-  const onPhone = { height: 400, isLower: false, fontScale: 1, rem: 14, isTablet: false };
+  const onPhone = { height: 400, fontScale: 1, rem: 14, isTablet: false };
   const onTablet = { ...onPhone, isTablet: true };
   const plain = { question: ["kanji"] as CardFace[], answer: ["english"] as CardFace[] };
   const many = { ...plain, answer: ["kana", "keyword", "english"] as CardFace[] };
 
-  it("is four in the answer on a phone, whatever the size of the text and the other faces", () => {
-    for (const fontScale of [1, 1.5, 3])
-      expect(linesOfMeaning({ ...onPhone, ...many, fontScale }).inAnswer).toBe(4);
+  it("is four in the answer on a phone, and with larger text as many as the same words need", () => {
+    const at = (fontScale: number) => linesOfMeaning({ ...onPhone, ...many, fontScale }).inAnswer;
+    expect([0.8, 1, 1.35, 3.1].map(at)).toEqual([4, 4, 6, 13]);
   });
 
-  it("is as many as fit on a tablet, and fewer of larger text", () => {
-    expect(linesOfMeaning({ ...onTablet, ...plain }).inAnswer).toBe(12);
-    expect(linesOfMeaning({ ...onTablet, ...plain, fontScale: 1.35 }).inAnswer).toBe(9);
-    expect(linesOfMeaning({ ...onTablet, ...many }).inAnswer).toBe(8);
-  });
-
-  it("is as many as fit in a card that is lower, but never more than before on a phone", () => {
-    const at = (height: number, isTablet = false) =>
-      linesOfMeaning({ ...onPhone, ...plain, height, isLower: true, isTablet }).inAnswer;
-    expect([390, 190, 100].map((height) => at(height))).toEqual([4, 3, 1]);
-    expect(at(223, true)).toBe(5);
+  it("is as many as fit on a tablet, and no fewer than on a phone", () => {
+    const at = (card: object) => linesOfMeaning({ ...onTablet, ...plain, ...card }).inAnswer;
+    expect([at({}), at({ fontScale: 1.35 }), at(many)]).toEqual([12, 9, 8]);
+    expect([at({ height: 223 }), at({ height: 100 }), at({ fontScale: 3.1 })]).toEqual([5, 4, 13]);
   });
 
   it("is in the question every line that was to be seen above the whole answer", () => {

@@ -23,6 +23,7 @@ vi.mock("react-native", () => ({
   ),
   ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 
 vi.mock("react-native-safe-area-context", () => ({

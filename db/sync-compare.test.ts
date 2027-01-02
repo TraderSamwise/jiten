@@ -84,6 +84,9 @@ const serverIds = (from: string) =>
 
 /** Another device changes something, and both sync until neither has any news. */
 async function compareAfterNews() {
+  // All rows, as once a week.
+  for (const db of [a, b])
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_whole_at'");
   await b.runAsync(
     `INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('水', 'm', ?)
      ON CONFLICT(literal) DO UPDATE SET updated_at = excluded.updated_at`,
@@ -256,7 +259,9 @@ describe("a server that refuses writes", () => {
     const turso = connect(server);
     const { batch, migrate } = turso;
     turso.batch = (statements, mode) => {
-      if (/SUM\(/.test(JSON.stringify(statements))) compares++;
+      // Of everything, or only of the rows that were uploaded since.
+      const text = JSON.stringify(statements);
+      if (/SUM\(/.test(text) || / AS pk, .*json_each/.test(text)) compares++;
       return batch(statements, mode);
     };
     turso.migrate = async (statements) => {
@@ -325,6 +330,11 @@ describe("a server that refuses writes", () => {
       );
       await note(b, "五", "theirs");
       await syncOn(b);
+      // As one of its rows.
+      server.exec(
+        `UPDATE sync_meta SET value = json_insert(value, '$.rows.user_kanji_notes[#]', '一')
+         WHERE key = (SELECT MAX(key) FROM sync_meta WHERE key LIKE 'changed_rows:%')`,
+      );
     },
   };
 

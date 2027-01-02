@@ -137,14 +137,18 @@ describe("another device that is still signed in", () => {
     expect(notesThere()).toEqual(["三"]);
   });
 
-  it("sends all it has if it had yet to see what others sent", async () => {
+  it("sends none of it either if it had yet to see what others sent", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await b.addNote("二");
     for (const device of [a, b, a]) await device.sync();
     await a.addNote("一");
     await a.sync();
     await emptyCloud(connect(server), async () => {});
+    // Nor is there anything left of what they were.
+    const notes = "SELECT value FROM sync_meta WHERE key LIKE 'changed_rows:%'";
+    expect(server.prepare(notes).pluck().all().join()).not.toMatch(/[一二]/);
     await b.sync();
-    expect(notesThere()).toEqual(["二"]);
+    expect(notesThere()).toEqual([]);
+    expect(await b.notes()).toEqual(["二"]);
   });
 });

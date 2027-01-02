@@ -109,6 +109,23 @@ describe("EntrySummary", () => {
     expect(screen.getByText("た")).toBeTruthy();
   });
 
+  it("marks a derogatory sense where it is asked to, before the meaning", () => {
+    const sense = (text: string, misc: string | null) => ({
+      partOfSpeech: ["n"],
+      glosses: [{ lang: "eng", text }],
+      field: null,
+      misc,
+      info: null,
+    });
+    const entry = makeEntry({ senses: [sense("dog", null), sense("loser", "derog, uk")] });
+
+    const { container, rerender } = render(<EntrySummary entry={entry} showsMarks />);
+    expect(container.textContent).toMatch(/1\. noun\s+dog2\. noun \(derogatory\)\s+loser$/);
+
+    rerender(<EntrySummary entry={entry} />);
+    expect(container.textContent).not.toContain("derogatory");
+  });
+
   it("can render only the primary reading for search result summaries", () => {
     const entry = makeEntry({
       kana: [

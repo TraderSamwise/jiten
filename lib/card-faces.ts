@@ -1,6 +1,7 @@
 import { toHiragana, toKatakana } from "wanakana";
 import type { CardFace, DictEntry, KanjiCharacter, PitchAccent } from "@/db/types";
 import { withoutDots } from "@/lib/japanese-surface";
+import { isCrudeSense, markOfSense } from "@/lib/sense-tags";
 import { getTargetReading } from "@/lib/typing-utils";
 import { spellingOf, type SpelledEntry } from "@/lib/word-spelling";
 
@@ -149,6 +150,12 @@ export function accentOf(entry: DictEntry): PitchAccent | null {
   return accent ? { ...accent, reading: withoutDots(reading) } : null;
 }
 
+/** The senses a card asks for: 犬 is not learned as "loser; asshole". The page of the word has them all. */
+const sensesToLearn = ({ senses }: DictEntry) => {
+  const firstPlain = senses.findIndex(({ misc }) => !markOfSense(misc));
+  return senses.filter(({ misc }, i) => firstPlain === -1 || i < firstPlain || !isCrudeSense(misc));
+};
+
 export function getFaceText(entry: DictEntry, face: CardFace): string {
   switch (face) {
     case "kanji":
@@ -157,11 +164,13 @@ export function getFaceText(entry: DictEntry, face: CardFace): string {
       return getTargetReading(entry);
     case "english": {
       const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
-      const parts = entry.senses.map((sense, i) => {
+      const senses = sensesToLearn(entry);
+      const parts = senses.map((sense, i) => {
         const glosses = sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text);
         if (glosses.length === 0) return null;
-        const text = glosses.join(", ");
-        return entry.senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
+        // The mark first, as the end of a long meaning is cut off.
+        const text = `${markOfSense(sense.misc)} ${glosses.join(", ")}`.trim();
+        return senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
       });
       return parts.filter(Boolean).join(" ");
     }
@@ -211,15 +220,16 @@ interface MeaningRoom {
   answer: CardFace[];
   /** Of the card. */
   height: number;
-  /** Than a card is where it has room. */
-  isLower: boolean;
   fontScale: number;
   /** Of NativeWind, which is less on phones. */
   rem: number;
   isTablet: boolean;
 }
 
-/** The most lines that a meaning can have on the back, by the side it is on, or the rest is cut off. */
+/** In the answer on a phone, of text in its usual size. */
+const LINES = 4;
+
+/** The most lines that a meaning can have on the back, by the side it is on. The back scrolls. */
 export function linesOfMeaning(card: MeaningRoom) {
   const { question, answer, fontScale } = card;
   const faces = [...question, ...answer];
@@ -229,13 +239,13 @@ export function linesOfMeaning(card: MeaningRoom) {
     if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
   const linesIn = (height: number) =>
     Math.max(1, Math.floor(height / (backLineHeight("english") * fontScale)));
-  const fitting = linesIn(room - PADDINGS);
   // Nobody knows how long a story is.
   const hasStory = faces.includes("mnemonic");
-  const most = card.isTablet && !hasStory ? fitting : 4;
+  // With larger text a line holds less, so that the same meaning has more of them.
+  const least = Math.ceil(LINES * Math.max(1, fontScale));
   return {
-    inAnswer: card.isLower ? Math.min(most, fitting) : most,
-    // All that can be seen, into the padding, as it had no limit before there was this one.
+    inAnswer: card.isTablet && !hasStory ? Math.max(least, linesIn(room - PADDINGS)) : least,
+    // So that the answer below is in view. All that can be seen, into the padding.
     inQuestion: hasStory ? undefined : linesIn(room),
   };
 }

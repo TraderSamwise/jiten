@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Dialog } from "@/components/ui/dialog";
+import { useIsSignedOut } from "@/lib/auth";
 import { ChevronRight } from "@/lib/icons";
 
 interface GamesModalProps {
@@ -13,6 +14,17 @@ interface GamesModalProps {
 }
 
 type Game = "typing-game" | "context-game" | "fill-blank" | "connect-game";
+
+function AiNote() {
+  const needsAccount = useIsSignedOut();
+  return (
+    <Text className="mt-0.5 text-xs text-muted-foreground">
+      {needsAccount
+        ? "The sentences are written by AI. Needs a free account."
+        : "The sentences are written by AI."}
+    </Text>
+  );
+}
 
 export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
   const router = useRouter();
@@ -64,6 +76,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
             <Text className="text-sm text-muted-foreground">
               Type the reading of the highlighted word
             </Text>
+            <AiNote />
           </View>
           {loading === "context-game" ? (
             <ActivityIndicator size="small" />
@@ -83,6 +96,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
             <Text className="text-sm text-muted-foreground">
               Choose the word that completes the sentence
             </Text>
+            <AiNote />
           </View>
           {loading === "fill-blank" ? (
             <ActivityIndicator size="small" />

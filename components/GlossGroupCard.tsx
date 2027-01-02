@@ -17,11 +17,11 @@ interface GlossGroupCardProps {
 
 export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: GlossGroupCardProps) {
   const bookmarkAccentClass = "text-[#756c2c] dark:text-[#c9bf78]";
-  const tokenBoxClass = "h-7 items-center justify-center overflow-hidden rounded px-1.5";
+  const tokenBoxClass = "min-h-7 items-center justify-center overflow-hidden rounded px-1.5";
   const commonTokenClass = `${tokenBoxClass} bg-green-100 dark:bg-green-900`;
   const bookmarkedTokenClass = tokenBoxClass;
-  const plainTokenClass = "h-7 items-center justify-center px-0.5";
-  const commaTokenClass = "h-7 items-center justify-center";
+  const plainTokenClass = "min-h-7 items-center justify-center px-0.5";
+  const commaTokenClass = "min-h-7 items-center justify-center";
   const tokenTextClass = "text-base leading-none";
   const router = useRouter();
   const isMulti = group.entries.length > 1;

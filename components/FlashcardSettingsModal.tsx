@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, TextInput, useWindowDimensions } from "react-native";
+import { Linking, View, TextInput, useWindowDimensions } from "react-native";
 import { useAtom } from "jotai";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,8 @@ import {
   flashcardSwipeAnimationAtom,
   flashcardButtonAnimationAtom,
 } from "@/stores/settings";
-import { alert } from "@/lib/confirm";
-import { requestVoicePermissions } from "@/lib/voice-recognition";
+import { alert, confirm } from "@/lib/confirm";
+import { isVoiceRecognitionAvailable, requestVoicePermissions } from "@/lib/voice-recognition";
 import { useSync } from "@/db/sync-provider";
 import { withoutKeyword } from "@/lib/card-faces";
 import { validSteps } from "@/lib/learning-steps";
@@ -501,15 +501,20 @@ export function FlashcardSettingsModal({
           selected={inputMode === "voice"}
           minWidth={INPUT_WIDTH}
           onPress={async () => {
-            const granted = await requestVoicePermissions();
-            if (granted) {
-              setInputMode("voice");
-            } else {
-              alert(
-                "Permission Required",
-                "Microphone and speech recognition permissions are needed for voice mode.",
+            if (!isVoiceRecognitionAvailable())
+              return alert("Voice does not work here", "You need the Jiten app for it.");
+            if (await requestVoicePermissions()) return setInputMode("voice");
+            const wantsSettings = await confirm(
+              "Voice is not allowed yet",
+              "With Voice you say the answer, so Jiten needs the microphone and speech recognition. Allow what is off in the settings, then choose Voice again.\n\nOpen the settings now?",
+            );
+            if (wantsSettings)
+              await Linking.openSettings().catch(() =>
+                alert(
+                  "The settings did not open",
+                  "Please open them yourself, and find Jiten there.",
+                ),
               );
-            }
           }}
           className="flex-1"
         />
