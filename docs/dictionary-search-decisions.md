@@ -29,7 +29,7 @@ written down, and for the first meanings of N5 to N3: run it before and after wi
 `--diff` lists each query with another first word. Queries of a new kind belong in that file.
 
 `scripts/search.test.ts` says which words come first for the usual queries. It covers both paths: with
-full-text search, as on phones, and without, as on the web. CI runs it in the job `dictionary` with the
+full-text search, as on phones and on the web, and without it. CI runs it in the job `dictionary` with the
 published dictionary, and only warns if that cannot be downloaded. A dictionary that is not published yet
 has to be tested locally: with its two files in `assets/`, `yarn test:dictionary` runs the same tests, and
 without them it skips them.
@@ -71,6 +71,40 @@ half-width kana is wrong. A book keeps its half-width letters on the page, and a
 measured over the corpus before that changes.
 
 `test/normalize-on-iphone.ts` makes Node answer as the phone does, for tests.
+
+## The website has full-text search too (2027-01-01)
+
+The website ran the SQLite that expo-sqlite brings (wa-sqlite, 3.50.3), which has no full-text search, so it found
+English words by reading all meanings. It now runs SQLite's own package (`@sqlite.org/sqlite-wasm`, 3.55.0), which
+has it. Published dictionaries have the tables for it already, so nothing is built in the browser. All results of 1,094
+searches are those of the apps. "train station" has 37 results in place of 39, as in the apps.
+
+| Until the results are there, in ms | Chromium  | Firefox    | WebKit     |
+| ---------------------------------- | --------- | ---------- | ---------- |
+| dog                                | 946 → 57  | 858 → 226  | 1431 → 241 |
+| get                                | 1400 → 42 | 821 → 270  | 1138 → 234 |
+| go home                            | 921 → 32  | 2138 → 149 | 511 → 126  |
+| post office                        | 394 → 22  | 652 → 134  | 379 → 86   |
+| train station                      | 1625 → 17 | 2550 → 118 | 2185 → 64  |
+| hot spring                         | 795 → 25  | 404 → 105  | 1441 → 80  |
+
+Measured on a busy machine, with Playwright's browsers on Linux: the median of three rounds, or the slower of two.
+
+- **What it costs.** 139 KB more to download once (287 to 426 KB with brotli), and 5 to 15 MB more memory of about
+  300 (Chromium) to 700 (WebKit). Opening the dictionary takes as long as it did.
+- **The user's own data stays in the same files.** `official-sqlite.js` in our patch to expo-sqlite gives SQLite
+  the same `AccessHandlePoolVFS` as before. In all three browsers a filled `user.db` went from the old SQLite to the
+  new one and back, twice, with every row the same. So did one whose page was closed in the middle of a write.
+- **The package holds more than it says.** Its `next_stmt` also lists the statements that full-text search keeps for
+  itself, which may not be finalized from outside, so `official-sqlite.js` knows its own. What is thrown inside the
+  file layer passes straight through SQLite and leaves a half-done transaction, so every call there gives an error code.
+  A `locateFile` made where SQLite starts would hold the memory of one that has ended.
+- **Where it cannot start, nothing changes.** With a `.wasm` that is missing, cut short, another page or never
+  answered, and with a worker that does not start, the website shows what it showed with the old SQLite. `user.db`
+  stays as it was, and a reload with the file whole again opens it.
+- **Given up: the pool of files that SQLite's package brings** (`opfs-sahpool`). It puts other sums over the names of
+  its files, and the SQLite from before would take them for damaged and empty them. With it there is no way back.
+- **Given up: a second SQLite for the dictionary alone.** It would be two to keep in step, without a gain.
 
 ## An outdated search stops (2027-01-01)
 

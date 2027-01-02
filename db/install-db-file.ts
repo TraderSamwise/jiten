@@ -1,4 +1,6 @@
+import type { SQLiteDatabase } from "expo-sqlite";
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
+import { whenNotHeld } from "./quiet";
 
 // expo-file-system spoils the file at the path it is given when a download fails:
 // Android truncates it before the bytes arrive, and both platforms save an error page
@@ -27,18 +29,32 @@ export function requireWholeDatabase(header: Uint8Array, size: number): void {
 export const isDamage = (err: unknown) =>
   /malformed database schema|disk image is malformed|not a database/i.test(String(err));
 
+const METHODS = ["getAllAsync", "getFirstAsync", "runAsync", "execAsync", "closeAsync"] as const;
+
+/** Each as a whole: the package takes several steps for a query, and the last ends its statement. */
+function gated(db: SQLiteDatabase): SQLiteDatabase {
+  const methods = db as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const name of METHODS) {
+    const run = methods[name]?.bind(db);
+    if (run) methods[name] = (...args) => whenNotHeld(() => run(...args));
+  }
+  return db;
+}
+
 /**
  * On a connection of its own. By default a second open of a path is handed the first one,
  * which goes on reading the file that a download has since replaced.
  */
 async function openOwn(filename: string) {
   const SQLite = await import("expo-sqlite");
-  return SQLite.openDatabaseAsync(filename, {
-    useNewConnection: true,
-    // Else a close, as at a reload of the app, first ends every statement. Full-text search then
-    // ends its own again, and the app crashes. Ours have to be ended by whoever prepares them.
-    finalizeUnusedStatementsBeforeClosing: false,
-  });
+  const open = () =>
+    SQLite.openDatabaseAsync(filename, {
+      useNewConnection: true,
+      // Else a close, as at a reload of the app, first ends every statement. Full-text search then
+      // ends its own again, and the app crashes. Ours have to be ended by whoever prepares them.
+      finalizeUnusedStatementsBeforeClosing: false,
+    });
+  return gated(await whenNotHeld(open));
 }
 
 /** What was found out of the file stands, whether or not it closes. */

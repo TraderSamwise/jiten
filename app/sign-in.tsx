@@ -10,7 +10,8 @@ import {
   FormError,
   PasswordField,
 } from "@/components/auth/fields";
-import { ResetPassword, type SignIn } from "@/components/auth/ResetPassword";
+import { ProviderButtons } from "@/components/auth/ProviderButtons";
+import { ResetPassword } from "@/components/auth/ResetPassword";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
 import {
@@ -23,6 +24,7 @@ import {
   SignInError,
 } from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
+import type { SignIn } from "@/lib/provider-sign-in";
 
 function SignInScreen() {
   const { signIn, setActive, isLoaded } = useSignIn();
@@ -120,6 +122,8 @@ function SignInScreen() {
         />
       ) : step === "password" ? (
         <>
+          <ProviderButtons />
+
           <EmailField
             value={email}
             onChangeText={setEmail}

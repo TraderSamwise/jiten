@@ -35,7 +35,12 @@ vi.mock("@op-engineering/op-sqlite", () => ({ open: h.open, IOS_LIBRARY_PATH: "/
 vi.mock("expo-file-system");
 vi.mock("expo-file-system/legacy");
 vi.mock("expo-sqlite", () => ({ openDatabaseAsync: h.openInBrowser }));
-vi.mock("expo-updates", () => ({ reloadAsync: h.reload }));
+vi.mock("expo-updates", () => ({
+  async reloadAsync() {
+    await h.reload();
+    await (await import("./new-start")).startAnew();
+  },
+}));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: h.confirm }));
 vi.mock("@/lib/backup-file", () => ({
   rescueBackupFile: async (own: WrappedUserDb) => ({

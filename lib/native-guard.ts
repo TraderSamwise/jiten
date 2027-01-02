@@ -1,13 +1,12 @@
-/**
- * Check if an Expo native module is available in the current binary.
- * Uses `requireOptionalNativeModule` which returns null instead of throwing
- * when the module isn't linked. Safe to call at any time.
- */
-export function isNativeModuleAvailable(moduleName: string): boolean {
+/** An Expo native module, or null if the build does not have it. Safe to call at any time. */
+export function optionalNativeModule<T>(moduleName: string): T | null {
   try {
     const { requireOptionalNativeModule } = require("expo-modules-core");
-    return requireOptionalNativeModule(moduleName) != null;
+    return requireOptionalNativeModule(moduleName) ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
+
+export const isNativeModuleAvailable = (moduleName: string): boolean =>
+  optionalNativeModule(moduleName) !== null;

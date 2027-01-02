@@ -253,7 +253,7 @@ describe("whole names come first in letters", () => {
       [null, "コリア", "Korea; Corea"],
     ]);
     expect(await search(query)).toEqual(names);
-    // As on the web, which has no full-text search.
+    // As in a SQLite built without full-text search.
     vi.resetModules();
     const web = await import("./name-search");
     const withoutFts = {
@@ -387,7 +387,7 @@ test("an extended database from before the counts lists the names all the same",
   expect(await search("すずき")).toEqual(["鈴0", "鈴1", "鈴木田"]);
 });
 
-test("without full-text search, as on web, two searches at the same time both find names", async () => {
+test("without full-text search, two searches at the same time both find names", async () => {
   open([
     [null, "オブライエン", "O'Brien"],
     [null, "シンプソン", "Simpson"],

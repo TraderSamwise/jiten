@@ -15,12 +15,15 @@ const h = vi.hoisted(() => ({
   clerkKey: undefined as string | undefined,
   page: "sign-in",
   user: null as string | null,
+  /** What Clerk has of a sign-in under way. */
+  signIn: { status: null } as Record<string, unknown>,
   isOpen: false,
   tell: new Set<() => void>(),
   subscribe: (tell: () => void) => (h.tell.add(tell), () => void h.tell.delete(tell)),
   /** The pages that the app went to, and whether its own were there. */
   went: [] as string[],
   hasPages: false,
+  setActive: async () => {},
   pages: {} as Record<string, React.ComponentType>,
 }));
 const set = (change: Partial<typeof h>) =>
@@ -51,8 +54,11 @@ vi.mock("@clerk/clerk-expo", async () => {
     },
     useUser: () => ({ user: null }),
     useClerk: () => ({ client: { id: "client" }, addListener: () => () => {} }),
-    useSignIn: () => (h.clerkKey ? { isLoaded: true } : clerk.useSignIn()),
-    useSignUp: () => (h.clerkKey ? { isLoaded: true } : clerk.useSignUp()),
+    useSignIn: () =>
+      h.clerkKey
+        ? { isLoaded: true, signIn: h.signIn, setActive: () => h.setActive() }
+        : clerk.useSignIn(),
+    useSignUp: () => (h.clerkKey ? { isLoaded: true, signUp: {} } : clerk.useSignUp()),
   };
 });
 vi.mock("expo-router", async () => {
@@ -69,13 +75,14 @@ vi.mock("expo-router", async () => {
     Stack: Object.assign(Stack, { Screen: () => null }),
     useSegments: () => [useSyncExternalStore(h.subscribe, () => h.page)],
     useNavigationContainerRef: () => ({ getRootState: () => undefined }),
-    useRouter: () => ({
-      dismissTo: (page: string) => {
+    useRouter: () => {
+      const goTo = (page: string) => {
         h.went.push(`${page} ${h.hasPages ? "in the app" : "too early"}`);
         h.page = "(tabs)";
         h.tell.forEach((tell) => tell());
-      },
-    }),
+      };
+      return { dismissTo: goTo, replace: goTo };
+    },
   };
 });
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
@@ -83,6 +90,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => <p>{children}</p> }));
+vi.mock("@/components/auth/ProviderButtons", () => ({ ProviderButtons: () => null }));
 vi.mock("@/components/ui/button", () => ({ Button: nothing }));
 vi.mock("@/components/DictDownloadGate", () => ({
   DictDownloadGate: ({ children }: any) =>
@@ -127,6 +135,7 @@ beforeEach(() => {
   // Whether there is a key is asked once, as the modules load.
   vi.resetModules();
   Object.assign(h, { clerkKey: "pk", page: "sign-in", user: null, isOpen: false, went: [] });
+  h.signIn = { status: null };
 });
 afterEach(cleanup);
 
@@ -134,6 +143,7 @@ async function start() {
   h.pages = {
     "sign-in": (await import("@/app/sign-in")).default,
     "sign-up": (await import("@/app/sign-up")).default,
+    "sso-callback": (await import("@/app/sso-callback")).default,
   };
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
@@ -165,4 +175,27 @@ it("leaves no other page", async () => {
   Object.assign(h, { page: "(tabs)", user: "ann", isOpen: true });
   await start();
   expect(h.went).toEqual([]);
+});
+
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+it("goes on from the page that Apple and Google come back to as from the sign-in", async () => {
+  h.page = "sso-callback";
+  h.isOpen = true;
+  h.signIn = { status: "complete", createdSessionId: "session" };
+  // Clerk is done with the sign-in then, and every page is mounted anew.
+  h.setActive = async () => set({ user: "ann", signIn: { status: null } });
+  await start();
+  await settle();
+  expect(h.went).toEqual(["/dictionary in the app"]);
+});
+
+it.each([
+  ["to the sign-in", null, "/sign-in in the app"],
+  ["to the dictionary if signed in", "ann", "/dictionary in the app"],
+])("leaves that page, opened by its address, %s", async (_, user, to) => {
+  Object.assign(h, { page: "sso-callback", user, isOpen: true });
+  await start();
+  await settle();
+  expect(h.went).toEqual([to]);
 });
