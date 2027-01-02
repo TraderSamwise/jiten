@@ -271,6 +271,18 @@ describe("a link with words to search for, while the app is open", () => {
   });
 });
 
+it("a search for kanji stays as the pages are made anew for an account", async () => {
+  app = await WebApp.open("/dictionary");
+  await app.search("cat");
+  await app.follow((router) => router.pushKanji("水"));
+  await app.follow((router) => router.push("/dictionary"));
+  await app.type("dog");
+  await app.setSearchMode("kanji");
+  await app.type("sun");
+  await app.signIn();
+  expect([app.address, app.searched]).toEqual(["/dictionary?q=dog", "kanji: sun"]);
+});
+
 it("a search that is typed makes no entry in the browser's history, and is not written over", async () => {
   app = await WebApp.open("/dictionary?q=dog");
   const { entries } = app;

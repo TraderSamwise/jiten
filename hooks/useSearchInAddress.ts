@@ -4,8 +4,10 @@ import { useFocusEffect, useNavigation } from "expo-router";
 import { useRoute } from "@react-navigation/native";
 import { useTextParams } from "@/hooks/useTextParams";
 
-/** What each page last had in its address, by the page's name, also once it was mounted anew. */
+/** What each page last had in its address, by the page's name. */
 const known = new Map<string, string>();
+/** Parameters that were looked at. Pages made anew, as for another account, still have theirs. */
+const seen = new WeakSet<object>();
 
 /**
  * Keeps what a page searches for in its address, as `q`. Only while the page is open: one below
@@ -24,11 +26,15 @@ export function useSearchInAddress(search: string, open: (words: string) => void
   // By the object, as a link can have the words of the last one. Before the effect below, which
   // would write the search of before over them.
   useEffect(() => {
-    // A browser also comes back to an address that the page had. On a phone only a link does.
-    const isOwn = (isWriting.current || Platform.OS === "web") && q === known.get(name);
+    if (!params || seen.has(params)) return;
+    seen.add(params);
+    // As it was written: expo-router gives "50%" for "50%25".
+    const written = [(params as { q?: string | string[] }).q].flat()[0];
+    // A browser also comes back to an address that the page had.
+    const isOwn = (isWriting.current || Platform.OS === "web") && written === known.get(name);
     isWriting.current = false;
-    if (!q || isOwn) return;
-    known.set(name, q);
+    if (!written || isOwn) return;
+    known.set(name, written);
     openNow.current(q);
   }, [params]);
 

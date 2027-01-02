@@ -31,7 +31,11 @@ vi.mock("expo-router", async () => {
   };
   return {
     useNavigation: () => navigation,
-    useLocalSearchParams: () => ({ ...h.route.params }),
+    // It decodes what it gives.
+    useLocalSearchParams: () => {
+      const { q } = h.route.params ?? {};
+      return typeof q === "string" ? { q: decodeURIComponent(q) } : { q };
+    },
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
@@ -75,11 +79,24 @@ it("opens the words of a link, and of the same one again", async () => {
   expect([page.search, h.written]).toEqual(["火", []]);
 });
 
-it("opens them in a page that is made for them, though the one of before had them too", async () => {
-  await link("水");
-  render(<Page />).unmount();
-  render(<Page />);
+it("opens them in a page that is made for them, and not again as that is made anew", async () => {
+  for (const _ of [1, 2]) {
+    await link("水");
+    render(<Page />).unmount();
+    // As for another account: the page is another one, and its address is the same.
+    render(<Page />).unmount();
+  }
   expect(page.opened).toEqual(["水", "水"]);
+});
+
+it.each(["ios", "web"])("leaves text alone that looks encoded: %s", async (os) => {
+  h.os = os;
+  render(<Page />);
+  for (const text of ["50%25", "%E6%B0%B4", "100%20"]) {
+    await type(text);
+    await pass(1_000);
+    expect([page.search, page.opened]).toEqual([text, []]);
+  }
 });
 
 it("takes the first of two searches in an address", async () => {
