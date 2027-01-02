@@ -14,6 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { MissingFilesNote } from "@/components/MissingFilesNote";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { PitchAccent } from "@/components/PitchAccent";
+import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { useFeature } from "@/stores/flags";
 import {
   themeAtom,
@@ -534,6 +535,10 @@ export default function SettingsScreen() {
                   );
                   setImportResult(result);
                   setImportStatus("done");
+                  // All is stored, so what fails from here on is not the import.
+                  await hydrateUserStores(userDb).catch((err) =>
+                    console.warn("could not show what was imported:", err),
+                  );
                   triggerSync();
                   if (result.refusedRows > 0 || result.failed.length > 0) {
                     const failed = result.failed.map((f) => f.table).join(", ");
