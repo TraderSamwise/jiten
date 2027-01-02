@@ -91,9 +91,16 @@ const wrap = (raw: Database.Database) => ({
     raw.close();
   },
 });
+interface OpenOptions {
+  useNewConnection?: boolean;
+  finalizeUnusedStatementsBeforeClosing?: boolean;
+}
 /** As the native module: one connection for a path and its options, unless asked for another. */
 export const sqlite = {
-  openDatabaseAsync: async (name: string, options: { useNewConnection?: boolean } = {}) => {
+  openDatabaseAsync: async (name: string, options: OpenOptions = {}) => {
+    // With full-text search in it, the native module would crash the app at the close.
+    if (name.startsWith("dictionary") && options.finalizeUnusedStatementsBeforeClosing !== false)
+      throw new Error(`${name} is opened in a way that crashes as it closes`);
     const key = JSON.stringify(options);
     const same = device.open.find((each) => each.name === name && each.options === key);
     if (same && !options.useNewConnection) return same.db;

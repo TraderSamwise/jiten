@@ -4,7 +4,15 @@
 import React from "react";
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { databases, closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
+import {
+  databases,
+  closePage,
+  openDatabases,
+  openPage,
+  setUserDb,
+  settle,
+  type UserDb,
+} from "./real-pages";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useSync } from "@/db/sync-provider";
 import { addEntryToList, addKanjiToList, removeKanjiFromList } from "@/lib/quick-bookmark";
@@ -229,4 +237,21 @@ it("never says that a list has no words after a link to its study session", asyn
   await loading;
   await settle(100);
   expect(text()).toMatch(/Animals1 word/);
+});
+
+it("offers to create a list once the library is open, and not in vain before", async () => {
+  await setUserDb(null);
+  await openLists();
+  fireEvent.click(screen.getByRole("button", { name: "New List" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "List name" }), {
+    target: { value: "My first list" },
+  });
+  const create = () => screen.getByRole<HTMLButtonElement>("button", { name: "Create" });
+  expect(create().disabled).toBe(true);
+  await setUserDb(userDb);
+  await settle(200);
+  expect(create().disabled).toBe(false);
+  fireEvent.click(create());
+  await settle(200);
+  expect(useListsStore.getState().lists.map(({ name }) => name)).toContain("My first list");
 });

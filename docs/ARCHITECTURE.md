@@ -120,6 +120,18 @@ test("example", async () => {
 | Env              | `test/__mocks__/env.ts`           | Environment stubs                                               |
 | SQLite (user DB) | `test/test-db.ts`                 | In-memory SQLite with full migration schema                     |
 
+### Tests that read the dictionary
+
+Without the dictionary in `assets/` they are skipped (`test/dictionary-db.ts`), so a green `yarn test` says nothing of them. CI runs them in a job of its own, `dictionary`, with the published files. If those cannot be downloaded, the job says so in a warning and stays green. Here:
+
+```bash
+gh release download v1 --repo TraderSamwise/jiten-data --dir assets --clobber --pattern dictionary.db --pattern dictionary-extended.db
+yarn test:dictionary
+```
+
+- **An older file fails where nothing is wrong,** and the other way round: the counts need version 5 of the extended data, and the order of equal words goes by frequency from version 32 on.
+- **A newly published dictionary can turn the job red** in a pull request that has nothing to do with it. Then the tests or the dictionary have to be mended on `master`.
+
 ### The bundles have to start
 
 `yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. On phones three packages may throw, as they refuse to load without their native part. It checks the loading, not the drawing: a page that fails only as React draws it, or a promise that is rejected, is not seen. Nor is what only Android does, or what loads later, such as the web workers.
@@ -970,6 +982,8 @@ over a `BroadcastChannel`.
   from one in view.
 - The window that loses them closes them and shows "Jiten is open in another window"
   (`DictDownloadGate`). It does not take them back by itself while the other is in view.
+- Its pages go with them, and expo-router writes `/` over the address. So `lib/left-page.ts`
+  notes the address as they leave, and the start page goes there instead of to the dictionary.
 - It does take them back when it comes into view, or, if it is in view, a second after the other
   window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
 - Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
@@ -1637,7 +1651,7 @@ The download queue runs sequentially in priority order:
 4. **Strokes** — kanji stroke order data (~10MB)
 5. **Extended** — synonyms and names (~110MB)
 
-On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
+On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced. And with `finalizeUnusedStatementsBeforeClosing: false`: otherwise a close, also the one at a reload of the app, first ends every statement of the connection. Full-text search keeps some of its own, which the `quick_check` below makes too, and ends them again as the database closes, which crashes the app. So whoever prepares a statement has to end it, as `getAllAsync()` and its like do.
 
 On web a download from which nothing comes for 30 seconds fails (`fetchBody()`), so that it can be tried again.
 
