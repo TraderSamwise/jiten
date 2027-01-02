@@ -513,6 +513,24 @@ describe("a letter size", () => {
     await expectAll({ place: 5, size: 26 }, phone, tablet);
   });
 
+  it("survives such a copy also if only the cloud's own note told that the size had arrived", async () => {
+    // What is sent by its date looks back five minutes.
+    pass(10 * 60_000);
+    await addNote(phone);
+    await syncAll(phone, tablet, phone, tablet);
+    const older = server.serialize();
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    await tablet.runAsync("UPDATE user_kanji_notes SET mnemonic = 'a cat', updated_at = ?", [
+      new Date().toISOString(),
+    ]);
+    // It asks the cloud what has arrived, and gets no further.
+    expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+    server = createSyncServer(Date.now, older);
+    await syncAll(tablet, phone, tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
   it.each([true, false])(
     "from an older build, not sent yet, is kept; news: %s",
     async (hasNews) => {

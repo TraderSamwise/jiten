@@ -11,8 +11,8 @@ import {
   versionOf,
 } from "./built-in-lists";
 import {
+  type KnownNote,
   isWholeDue,
-  knownTag,
   noteChanged,
   noteKnown,
   noteWhole,
@@ -506,7 +506,7 @@ async function send(
   raised: number;
   pushed: number;
   pushes: number | null;
-  tag: string | null;
+  note: KnownNote | null;
 }> {
   const left: SentRow[] = [];
   let version = NaN;
@@ -515,7 +515,7 @@ async function send(
   let raised = 0;
   let pushed = 0;
   /** Of the note of the last batch that raised the version. */
-  let tag: string | null = null;
+  let note: KnownNote | null = null;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
     const chunk = outgoing.slice(i, i + PUSH_SIZE);
     // Each batch tells of itself, as the next may never arrive, or this one late. Unless it
@@ -550,12 +550,12 @@ async function send(
           if (row && (taken || !row.mutable)) run.known.set(nameOf(row.table, row.key), row.at);
           else if (row) left.push(row);
         });
-        if (pushed > pushedBefore) {
-          raised++;
-          tag = own;
-        }
         const [now] = results[results.length - 1].rows;
         version = Number(now.version ?? 0);
+        if (pushed > pushedBefore) {
+          raised++;
+          note = { version, tag: own };
+        }
         pushes = now.pushes == null ? null : Number(now.pushes);
         sent = true;
       } catch (err) {
@@ -575,7 +575,7 @@ async function send(
     }
     onProgress?.(Math.min(1, (i + PUSH_SIZE) / outgoing.length));
   }
-  return { left, version, raised, pushed, pushes, tag };
+  return { left, version, raised, pushed, pushes, note };
 }
 
 /** Rows the server did not take: it has that version, or a newer one, or refused them. */
@@ -1021,7 +1021,7 @@ export async function sync(
       outgoing.push(...(await rowsToPush(run, table, lateBy(sessionsSince), lacking)));
     }
     let seen: number | null = found && known === version ? version : null;
-    let tag = found ? found.tag : await knownTag(localDb);
+    let tag = found?.tag ?? null;
     let pushed = 0;
     if (outgoing.length > 0) {
       const contents = await readContents(localDb);
@@ -1050,10 +1050,10 @@ export async function sync(
       // Only if nobody else has pushed since we last knew what the server holds.
       pushed = sent.pushed;
       // Also if nothing was new to it, as after a push that it took without its answer arriving.
-      if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes);
+      if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes, sent.note);
       if (known === version && sent.version === version + sent.raised) {
         seen = sent.version;
-        tag = sent.tag ?? tag;
+        tag = sent.note?.tag ?? tag;
       }
     }
     await localDb.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
