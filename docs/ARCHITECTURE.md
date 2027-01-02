@@ -1819,7 +1819,8 @@ is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retr
 use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
 was switched off meanwhile. The dialog names everything that is sent, so it changes with the
 requests. The server sends OpenAI no user id. Under an answer goes a `ReportAiAnswer`, which opens a
-mail to support with the answer in it; the kanji stories have none yet.
+mail to support with the answer in it. A kanji story has it while it is in the editor as it came.
+Once it is saved it is the learner's own note, and nothing tells it from one they wrote.
 
 Request schemas live in `lib/api-contract.ts` — shared by the routes and, through
 `hc<AppType>`, by the typed RPC client (`lib/api-client.ts`). The zod helpers **truncate**
