@@ -1,6 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import type { FlashcardMode } from "@/db/types";
+import { createList } from "@/lib/create-list";
 import { useListsStore } from "./lists";
 
 const NOW = "2026-03-10T10:00:00.000Z";
@@ -58,4 +59,18 @@ it("counts a lesson with no mode chosen by the course's own reviews", async () =
     learning: 0,
     unlearned: 0,
   });
+});
+
+it("puts a list that is made where it is after the next load, on top of the older ones", async () => {
+  const names = () => useListsStore.getState().lists.map(({ name }) => name);
+  await useListsStore.getState().load(db);
+  for (const name of ["First", "Second", "Third"]) {
+    await createList(db, name);
+    // No two in the same millisecond, as `load()` could then have them either way round.
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  const atOnce = names();
+  await useListsStore.getState().load(db);
+  expect(atOnce).toEqual(["Third", "Second", "First"]);
+  expect(names()).toEqual(atOnce);
 });

@@ -176,9 +176,13 @@ export const useListsStore = create<ListsState>((set, get) => ({
   setLists: (lists) => set({ lists, listsLoaded: true }),
   addList: (list) => {
     noteListChange();
-    set((state) =>
-      state.lists.some((l) => l.id === list.id) ? state : { lists: [...state.lists, list] },
-    );
+    set(({ lists }) => {
+      if (lists.some((l) => l.id === list.id)) return {};
+      // Where `load()` has it too: the newest first.
+      const older = lists.findIndex((l) => l.createdAt <= list.createdAt);
+      const at = older < 0 ? lists.length : older;
+      return { lists: [...lists.slice(0, at), list, ...lists.slice(at)] };
+    });
   },
   removeList: (id) => {
     noteListChange();
