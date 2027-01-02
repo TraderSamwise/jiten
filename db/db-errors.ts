@@ -61,11 +61,14 @@ export function isDamageError(err: unknown): boolean {
 // SQLITE_IOERR (code 10) which on web is almost always that same contention
 // surfacing after the release handshake timed out while the holder was busy.
 // Both are transient and retry-worthy — neither should jump straight to the
-// destructive recovery screen. "fatal" = anything else.
-export type OpenFailure = "lock" | "io" | "fatal";
+// destructive recovery screen. "not-loaded" = SQLite itself or its worker did not
+// arrive, which says nothing of the database. "fatal" = anything else.
+export type OpenFailure = "lock" | "io" | "not-loaded" | "fatal";
 
 export function classifyOpenError(err: unknown): OpenFailure {
   const msg = String(err);
+  // First, as the browser's own reason is in it, and that of a file cut short has "code 10".
+  if (msg.includes("SQLite could not be loaded")) return "not-loaded";
   if (
     msg.includes("createSyncAccessHandle") ||
     msg.includes("NoModificationAllowedError") ||

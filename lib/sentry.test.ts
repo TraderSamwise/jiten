@@ -292,6 +292,18 @@ it("reads a stack of Hermes, on Android too, where an update has no ending", asy
   ]);
 });
 
+it("says which part of SQLite did not arrive, and nothing of the browser's reason", async () => {
+  const { captureException } = await start("web");
+  const aborted = `RuntimeError: Aborted(CompileError: section (code 10, "Code") of ${BOOK})`;
+  captureException(thrown(`Error: SQLite could not be loaded: ${aborted}`));
+  captureException(thrown(`SQLite could not be loaded: its worker: ${BOOK}`));
+  await settle();
+  expect(sent().map(({ event }) => event.exception.values[0].value)).toEqual([
+    "SQLite could not be loaded",
+    "SQLite could not be loaded: its worker",
+  ]);
+});
+
 it("names the app's file on the website, and no function", async () => {
   const { captureException } = await start("web");
   const stack = `Error: x\n    at a.b (${ENTRY}:5:6)\n    at https://jiten.tokyo/reader/x:1:2`;
