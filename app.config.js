@@ -53,7 +53,6 @@ module.exports = {
       buildNumber: String(APP_VERSION.buildNumber),
       infoPlist: {
         CFBundleDisplayName: DISPLAY_NAME,
-        CFBundleName: DISPLAY_NAME, // In the question before a sign-in in the browser sheet.
         AppGroup: "group.tokyo.jiten.mobile",
         AppGroupIdentifier: "group.tokyo.jiten.mobile",
         ITSAppUsesNonExemptEncryption: false,
