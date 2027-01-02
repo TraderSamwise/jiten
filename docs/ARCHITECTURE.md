@@ -120,6 +120,18 @@ test("example", async () => {
 | Env              | `test/__mocks__/env.ts`           | Environment stubs                                               |
 | SQLite (user DB) | `test/test-db.ts`                 | In-memory SQLite with full migration schema                     |
 
+### Tests that read the dictionary
+
+Without the dictionary in `assets/` they are skipped (`test/dictionary-db.ts`), so a green `yarn test` says nothing of them. CI runs them in a job of its own, `dictionary`, with the published files. If those cannot be downloaded, the job says so in a warning and stays green. Here:
+
+```bash
+gh release download v1 --repo TraderSamwise/jiten-data --dir assets --clobber --pattern dictionary.db --pattern dictionary-extended.db
+yarn test:dictionary
+```
+
+- **An older file fails where nothing is wrong,** and the other way round: the counts need version 5 of the extended data, and the order of equal words goes by frequency from version 32 on.
+- **A newly published dictionary can turn the job red** in a pull request that has nothing to do with it. Then the tests or the dictionary have to be mended on `master`.
+
 ### The bundles have to start
 
 `yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. On phones three packages may throw, as they refuse to load without their native part. It checks the loading, not the drawing: a page that fails only as React draws it, or a promise that is rejected, is not seen. Nor is what only Android does, or what loads later, such as the web workers.
