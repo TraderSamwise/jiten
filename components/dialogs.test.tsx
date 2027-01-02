@@ -60,6 +60,7 @@ import { HardSyncModal } from "@/components/HardSyncModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { StudyStatisticsModal } from "@/components/StudyStatisticsModal";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
+import type { OwnerCheck } from "@/lib/delete-account";
 import { REFRESH_QUESTION } from "@/lib/sync-choice";
 
 const LIST = {
@@ -69,6 +70,13 @@ const LIST = {
   frontFaces: ["kanji"],
   backFaces: ["english"],
 } as WordList;
+
+const OWNER: OwnerCheck = {
+  ways: ["password"],
+  email: "",
+  sendCode: async () => {},
+  prove: async () => {},
+};
 
 const onClose = vi.fn();
 const onChoice = vi.fn();
@@ -111,7 +119,11 @@ const CASES: Case[] = [
     dialog: (
       <DeleteAccountModal
         {...always}
-        accountDeletion={{ check: async () => {}, run: async () => {} }}
+        accountDeletion={{
+          check: async () => {},
+          run: async () => {},
+          askOwner: async () => OWNER,
+        }}
       />
     ),
     actions: ["Cancel", "Delete Account"],

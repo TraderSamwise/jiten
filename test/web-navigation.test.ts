@@ -248,7 +248,84 @@ describe("what is searched for", () => {
   });
 });
 
+describe("a link with words to search for, while the app is open", () => {
+  it.each([
+    ["the search of before", async () => {}],
+    ["a word's page", () => app.follow((router) => router.pushWord(1))],
+    ["another tab", () => app.press("Lists")],
+    ["a search for kanji", () => app.setSearchMode("kanji")],
+  ])("is searched for over %s", async (_, go) => {
+    app = await WebApp.open("/dictionary");
+    await app.search("cat");
+    await go();
+    await app.openLink("/dictionary?q=dog");
+    expect([app.address, app.searched]).toEqual(["/dictionary?q=dog", "normal: dog"]);
+  });
+
+  it("leaves the search alone if it has none", async () => {
+    app = await WebApp.open("/dictionary");
+    await app.search("cat");
+    await app.press("Lists");
+    await app.openLink("/dictionary");
+    expect([app.address, app.searched]).toEqual(["/dictionary?q=cat", "normal: cat"]);
+  });
+});
+
+it("a search for kanji stays as the pages are made anew for an account", async () => {
+  app = await WebApp.open("/dictionary");
+  await app.search("cat");
+  await app.follow((router) => router.pushKanji("水"));
+  await app.follow((router) => router.push("/dictionary"));
+  await app.type("dog");
+  await app.setSearchMode("kanji");
+  await app.type("sun");
+  await app.signIn();
+  expect([app.address, app.searched]).toEqual(["/dictionary?q=dog", "kanji: sun"]);
+});
+
+it("a search that is typed makes no entry in the browser's history, and is not written over", async () => {
+  app = await WebApp.open("/dictionary?q=dog");
+  const { entries } = app;
+  for (const text of ["c", "ca", "cat", "", "ca"]) {
+    await app.type(text);
+    expect(app.searched).toBe(`normal: ${text}`);
+  }
+  expect([app.address, app.entries]).toEqual(["/dictionary?q=ca", entries]);
+});
+
 describe("the browser's back and forward buttons", () => {
+  it("come to the search of each entry", async () => {
+    app = await WebApp.open("/dictionary");
+    await app.search("cat");
+    await app.press("Lists");
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.press("Dictionary");
+    await app.type("dog");
+    const seen = [];
+    for (const steps of [-1, -1, 1, 1]) {
+      await app.browserGoes(steps);
+      seen.push([app.address, app.searched]);
+    }
+    expect(seen).toEqual([
+      ["/lists", "normal: dog"],
+      ["/dictionary?q=cat", "normal: cat"],
+      ["/lists", "normal: cat"],
+      ["/dictionary?q=dog", "normal: dog"],
+    ]);
+  });
+
+  it("leave a search for kanji alone, whose page has the words of before in its address", async () => {
+    app = await WebApp.open("/dictionary");
+    await app.search("cat");
+    await app.setSearchMode("kanji");
+    await app.type("sun");
+    await app.press("Lists");
+    await app.browserGoes(-1);
+    expect([app.address, app.searched]).toEqual(["/dictionary?q=cat", "kanji: sun"]);
+    await app.leaveToAnotherWindow();
+    expect([app.address, app.searched]).toEqual(["/dictionary?q=cat", "kanji: sun"]);
+  });
+
   it("go through the pages, across tabs", async () => {
     app = await WebApp.open("/lists");
     await app.follow((router) => router.push("/lists/L1"));

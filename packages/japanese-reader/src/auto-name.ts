@@ -47,6 +47,9 @@ export const AUTO_NAME_IN_HIRAGANA_MIN_SEEN = 20;
 export const TITLE_BEHIND_NAME =
   /^(?:.(?:さん(?!ざん)|ちゃん(?!と)|くん|氏|殿|市(?![一-龥]))|[^はもと]ちゃんと)/;
 
+/** So many people make a name one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
+export const NAME_SEEN_OFTEN = 20;
+
 /** A title right behind a name. 君 and 様 count here, where the name is no いつも but その子 or 眞. */
 export const TITLE = /^(?:さん(?!ざん)|ちゃん(?!と)|くん|さま|先生|[君様樣氏殿嬢孃])/;
 /** What somebody is, right behind a name. */

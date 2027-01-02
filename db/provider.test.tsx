@@ -930,13 +930,99 @@ describe("DatabaseProvider", () => {
         expect(result.current.downloadStatus.state).toBe("ready");
       });
 
-      it("can be downloaded anew if it does not open, though another open is under way", async () => {
-        const { result } = await mountOpening();
+      /** The open of the user's return, and the one after it. */
+      async function failOnReturn() {
+        const hook = await mountOpening();
         await act(async () => finishOpens[0]());
         act(() => webLockMocks.release());
-        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(new Error("no memory"));
+        for (let i = 0; i < 2; i++)
+          dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(new Error("no memory"));
         await returnToTab();
+        await waitFor(() => expect(hook.result.current.downloadStatus.state).toBe("error"));
+        return hook;
+      }
+
+      it("is opened by Retry, and not offered anew, if it did not open at the start", async () => {
+        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(new Error("no memory"));
+        const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
         await waitFor(() => expect(result.current.downloadStatus.state).toBe("error"));
+        act(() => void result.current.retryManifest());
+        await waitFor(() => expect(finishOpens).toHaveLength(1));
+        await act(async () => finishOpens[0]());
+        expect(result.current.dictDb).toBe(opened[0]);
+        expect(result.current.downloadStatus.state).toBe("ready");
+        expect(dictDownloadMocks.downloadDictionary).not.toHaveBeenCalled();
+      });
+
+      it("is opened by Retry if it did not open after its first download", async () => {
+        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(new Error("no memory"));
+        const { result } = await downloadFirst();
+        await act(async () => store());
+        await waitFor(() => expect(result.current.downloadStatus.state).toBe("error"));
+        act(() => void result.current.retryManifest());
+        await waitFor(() => expect(finishOpens).toHaveLength(1));
+        await act(async () => finishOpens[0]());
+        expect(result.current.downloadStatus.state).toBe("ready");
+        expect(dictDownloadMocks.downloadDictionary).toHaveBeenCalledOnce();
+      });
+
+      const NOT_LOADED = new Error("Error: SQLite could not be loaded: CompileError: (code 10)");
+      const told = {
+        state: "error",
+        message: expect.stringContaining("A part of Jiten could not be loaded."),
+        mustReload: true,
+      };
+
+      it("is told at once to need a reload if SQLite did not arrive, each time", async () => {
+        for (let i = 0; i < 3; i++)
+          dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(NOT_LOADED);
+        const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+        await waitFor(() => expect(result.current.downloadStatus).toMatchObject(told));
+        for (let i = 0; i < 2; i++) await returnToTab();
+        expect(result.current.downloadStatus).toMatchObject(told);
+      });
+
+      it("is not blamed on the connection if there was no memory for SQLite", async () => {
+        const reason = "RangeError: WebAssembly.Memory(): could not allocate memory";
+        const err = new Error(`Error: SQLite could not be loaded: ${reason}`);
+        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(err);
+        const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+        const message = expect.stringContaining("There is not enough memory to open Jiten.");
+        await waitFor(() =>
+          expect(result.current.downloadStatus).toMatchObject({ message, mustReload: true }),
+        );
+      });
+
+      it("says when what arrived is stored, as only then may the page go", async () => {
+        const { result } = await downloadFirst();
+        expect(result.current.downloadStatus).toEqual({ state: "preparing", isStoring: true });
+        await act(async () => store());
+        expect(result.current.downloadStatus).toEqual({ state: "preparing" });
+      });
+
+      it("says so too if a return to the tab is opening it by then", async () => {
+        const { result } = await downloadFirst();
+        dictDownloadMocks.isDictReady.mockResolvedValue(true);
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(1));
+        expect(result.current.downloadStatus).toEqual({ state: "preparing", isStoring: true });
+        await act(async () => store());
+        expect(result.current.downloadStatus).toEqual({ state: "preparing" });
+        await act(async () => finishOpens[0]());
+        expect(result.current.downloadStatus).toEqual({ state: "ready" });
+      });
+
+      it("is told so after its first download as well", async () => {
+        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(NOT_LOADED);
+        const { result } = await downloadFirst();
+        await act(async () => store());
+        await waitFor(() => expect(result.current.downloadStatus).toMatchObject(told));
+      });
+
+      it("can be downloaded anew if it does not open, though another open is under way", async () => {
+        const { result } = await failOnReturn();
+        await act(() => result.current.retryManifest());
+        expect(result.current.downloadStatus.state).toBe("error");
         await returnToTab();
         await waitFor(() => expect(finishOpens).toHaveLength(2));
         await act(() => result.current.retryManifest());
@@ -944,12 +1030,9 @@ describe("DatabaseProvider", () => {
       });
 
       it("can be downloaded anew if it does not open after a hand-over", async () => {
-        const { result } = await mountOpening();
-        await act(async () => finishOpens[0]());
-        act(() => webLockMocks.release());
-        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(new Error("no memory"));
-        await returnToTab();
-        await waitFor(() => expect(result.current.downloadStatus.state).toBe("error"));
+        const { result } = await failOnReturn();
+        await act(() => result.current.retryManifest());
+        expect(result.current.downloadStatus.state).toBe("error");
         await act(() => result.current.retryManifest());
         expect(result.current.downloadStatus.state).toBe("needs-download");
         // The start-up screen shows "Reconnecting" otherwise.
@@ -973,6 +1056,7 @@ describe("DatabaseProvider", () => {
           expect(extendedDownloadMocks.downloadExtendedDb).toHaveBeenCalledOnce(),
         );
         act(() => void result.current.startDownload());
+        await waitFor(() => expect(dictDownloadMocks.downloadUpdate).toHaveBeenCalledOnce());
         await act(async () => arrive());
         await waitFor(() => expect(storing).toBe(true));
         await act(async () => store());

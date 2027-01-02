@@ -14,6 +14,7 @@ import {
   subscribeToHandOver,
   wasEditRefused,
 } from "@/db/web-lock";
+import { useIsLate } from "@/hooks/useIsLate";
 import { getVersionString } from "@/lib/version";
 
 /** Another visible window has the databases, so this one waits to be told. */
@@ -85,6 +86,26 @@ function RestToCome({ size }: { size: string | null }) {
   );
 }
 
+const reload = () => window.location.reload();
+
+/**
+ * A slow start ends by itself, so this only stands beside it. With SQLite arriving at 20 KB a
+ * second, slower than over 2G, one took 28 seconds, and 4 on a device six times as slow.
+ */
+const LATE_AFTER_S = 30;
+
+function LateStart() {
+  return (
+    <View className="mt-6 w-full max-w-sm items-center px-6">
+      <AnnouncedText className="mb-4 text-center text-sm text-muted-foreground">
+        Jiten is taking unusually long to open. A part of it may not have arrived yet. It opens by
+        itself if it still can. Otherwise check your connection, then tap Reload.
+      </AnnouncedText>
+      <Button label="Reload" variant="outline" size="sm" onPress={reload} />
+    </View>
+  );
+}
+
 interface DictDownloadGateProps {
   /** False while `children` is only what stands in the place of the pages. */
   arePagesReady?: boolean;
@@ -121,9 +142,21 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
     return () => cancelAnimationFrame(raf);
   }, [ready]);
 
+  const hasInitError = downloadStatus.state === "error" && !downloadStatus.update;
+  // Taken back from another window, and opening again.
+  const isReconnecting = isDownloaded && !dictDb && !hasInitError;
+  const isOpening =
+    !dictDb &&
+    (!isReady ||
+      isReconnecting ||
+      downloadStatus.state === "checking" ||
+      (downloadStatus.state === "preparing" && !downloadStatus.isStoring));
+  // A phone has its files with it.
+  const isLate = useIsLate(Platform.OS === "web" && !elsewhere && isOpening, LATE_AFTER_S);
+
   if (elsewhere) return <OpenElsewhere onUseHere={takeDatabaseHere} />;
 
-  if (!isReady) return <OpeningJiten />;
+  if (!isReady) return <OpeningJiten>{isLate && <LateStart />}</OpeningJiten>;
 
   if (isDownloaded && dictDb) {
     return (
@@ -134,14 +167,12 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
     );
   }
 
-  const hasInitError = downloadStatus.state === "error" && !downloadStatus.update;
-
-  // Taken back from another window, and opening again.
-  if (isDownloaded && !dictDb && !hasInitError) {
+  if (isReconnecting) {
     return (
       <FullScreenGate>
         <ActivityIndicator size="large" />
         <Text className="mt-4 text-muted-foreground">Reconnecting...</Text>
+        {isLate && <LateStart />}
       </FullScreenGate>
     );
   }
@@ -161,6 +192,7 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
             <Text className="mt-2 text-sm text-muted-foreground">
               Checking for dictionary data...
             </Text>
+            {isLate && <LateStart />}
           </>
         )}
 
@@ -185,6 +217,7 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
           <>
             <ActivityIndicator size="small" />
             <Text className="mt-2 text-sm text-muted-foreground">Preparing dictionary...</Text>
+            {isLate && <LateStart />}
           </>
         )}
 
@@ -197,7 +230,14 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
             <AnnouncedText className="text-sm text-destructive text-center mb-4">
               {downloadStatus.message}
             </AnnouncedText>
-            <Button label="Retry" onPress={retryManifest} />
+            <Button
+              label="Retry"
+              onPress={() => {
+                // Without a connection a reload would leave the browser's own error page.
+                if (downloadStatus.mustReload && navigator.onLine) reload();
+                else retryManifest();
+              }}
+            />
             <Text className="text-xs text-muted-foreground text-center mt-4">
               Version {getVersionString()}
             </Text>

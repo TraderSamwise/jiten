@@ -502,7 +502,9 @@ describe("the list page", () => {
   it("keeps the search in its address", async () => {
     await open(3);
     fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: "cat" } });
-    expect(h.useSearchInAddress).toHaveBeenLastCalledWith("cat");
+    expect(h.useSearchInAddress).toHaveBeenLastCalledWith("cat", expect.any(Function));
+    act(() => h.useSearchInAddress.mock.lastCall![1]("dog"));
+    expect(screen.getByPlaceholderText<HTMLInputElement>(/Search/).value).toBe("dog");
   });
 
   it("says that a search failed, and tries again", async () => {
