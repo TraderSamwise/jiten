@@ -197,6 +197,16 @@ Polymorphic modules use Metro/webpack's platform extension resolution (`.web.ts`
 
 On web one audio element plays every sound, and it is loaded in each click or key press until a sound has played. Safari may only let an element play outside a click if it was used in one before, and by the time a word is read from the database its click is over. `expo-audio` is for native only: on web it drops the promise of `play()`, so a sound that has to give way to the next would bring up the error screen. On native a player only ends with `release()`: after `remove()` alone it plays on.
 
+### Sound on an iPhone
+
+The only sounds are the recordings of words, all by `expo-audio`. Each iPhone app has one audio session, which that package and the one for speech recognition share. `readySession()` (`lib/sound-session.ts`) sets it just before each recording:
+
+- **With the silent switch on** a word is heard if its button was tapped, and not if it plays by itself, as after turning a card or in a game.
+- **The music of another app** plays on beside either. So nothing has to be given back to it, also if a recording never ends.
+- **In voice mode nothing touches the session**, from before the first card listens until the study page is left, as another mode would take the microphone away. Speech recognition sets its own each time it starts, in which the switch does nothing: there every word is heard, as before. It leaves that session behind, so the first word after it puts it right, once the phone says that nothing listens any more.
+
+Android and the website are as they were. None of this was heard on a real iPhone; it is from the source of `expo-audio` 1.1.1 and of `@jamsch/expo-speech-recognition` 0.2.15.
+
 ### ESLint enforcement
 
 Importing `Alert` from `react-native` is banned via `no-restricted-imports`. Use `confirm()` or `alert()` from `@/lib/confirm` instead. The polymorphic wrapper (`lib/confirm.native.ts`) is exempted from this rule.

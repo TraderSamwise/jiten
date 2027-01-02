@@ -1545,6 +1545,7 @@ function StudyScreen() {
   const voiceCallbackRef = useRef<(transcript: string) => void>(() => {});
 
   const { isListening } = useVoiceRecognition({
+    isOn: !!list?.voiceMode,
     enabled: voiceEnabled,
     onResult: (transcript: string) => void voiceCallbackRef.current(transcript),
   });

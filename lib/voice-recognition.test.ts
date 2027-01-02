@@ -60,7 +60,7 @@ loader._load = function (this: unknown, id, ...rest) {
 };
 
 const listen = () =>
-  renderHook(({ enabled }) => useVoiceRecognition({ enabled, onResult() {} }), {
+  renderHook(({ enabled }) => useVoiceRecognition({ isOn: true, enabled, onResult() {} }), {
     initialProps: { enabled: true },
   });
 const after = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));

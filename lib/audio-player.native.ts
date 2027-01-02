@@ -1,4 +1,6 @@
 import { isNativeModuleAvailable } from "@/lib/native-guard";
+import { readySession } from "@/lib/sound-session";
+import { isMicrophoneFree } from "@/lib/voice-recognition";
 
 interface Sound {
   player: {
@@ -16,10 +18,14 @@ const LOAD_LIMIT_MS = 2000;
 let current: Sound | null = null;
 let files = 0;
 
-export async function playSound(audio: ArrayBuffer, isWanted: () => boolean): Promise<boolean> {
+export async function playSound(
+  audio: ArrayBuffer,
+  isWanted: () => boolean,
+  isAskedFor: boolean,
+): Promise<boolean> {
   // Not linked in every build.
   if (!isNativeModuleAvailable("ExpoAudio")) return false;
-  const { createAudioPlayer } = require("expo-audio");
+  const { createAudioPlayer, setAudioModeAsync } = require("expo-audio");
   const FileSystem = require("expo-file-system/legacy");
   const removeFile = (uri: string) =>
     FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
@@ -29,6 +35,10 @@ export async function playSound(audio: ArrayBuffer, isWanted: () => boolean): Pr
     await FileSystem.writeAsStringAsync(uri, toBase64(audio), {
       encoding: FileSystem.EncodingType.Base64,
     });
+    // Without it the sound plays as the system has it, which is silent with the switch on.
+    await readySession(isAskedFor, setAudioModeAsync, isMicrophoneFree).catch((err) =>
+      console.warn("[Audio] Could not set how to play:", err),
+    );
     if (!isWanted()) {
       removeFile(uri);
       return false;
