@@ -237,3 +237,20 @@ export function linesOfMeaning({ question, answer, height, fontScale, rem }: Mea
     if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
   return Math.max(1, Math.floor(room / (backLineHeight("english") * fontScale)));
 }
+
+/** Below this a word takes another line instead of getting smaller, up to three. */
+const LEAST_WORD_SIZE = 36;
+const MOST_WORD_LINES = 3;
+
+/**
+ * The size and the lines of a Japanese word that is no wider than `width`, as its characters are as wide
+ * as they are high. A browser does not shrink a text to fit, and a phone shrinks it to a half at most.
+ */
+export function fitWord(text: string, size: number, width: number) {
+  const count = [...text].length;
+  for (let lines = 1; ; lines++) {
+    const fitting = Math.min(size, Math.floor(width / Math.ceil(count / lines)));
+    if (fitting >= Math.min(size, LEAST_WORD_SIZE) || lines === MOST_WORD_LINES)
+      return { size: fitting, lines };
+  }
+}

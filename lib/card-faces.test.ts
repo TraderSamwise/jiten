@@ -16,6 +16,7 @@ import {
   sidesOfWord,
   typedSidesOfWord,
   faceRank,
+  fitWord,
   getFaceText,
   getKanjiFaceText,
   isCardFace,
@@ -360,5 +361,29 @@ describe("linesOfMeaning", () => {
   it("does not count on a room that a story may need", () => {
     const question: CardFace[] = ["english"];
     expect(linesOfMeaning({ ...onPhone, question, answer: ["mnemonic"] })).toBeUndefined();
+  });
+});
+
+describe("the size of a word on a card", () => {
+  const WIDTH = 254;
+  it("stays as it is where the word fits", () => {
+    for (const text of ["", "猫", "これら"])
+      expect(fitWord(text, 84, WIDTH)).toEqual({ size: 84, lines: 1 });
+  });
+
+  it("gets smaller, and then the word takes more lines, but never more room than there is", () => {
+    expect(fitWord("ご苦労様", 84, WIDTH)).toEqual({ size: 63, lines: 1 });
+    expect(fitWord("申し訳ありません", 84, WIDTH)).toEqual({ size: 63, lines: 2 });
+    expect(fitWord("お誕生日おめでとうございます", 84, WIDTH)).toEqual({ size: 36, lines: 2 });
+    for (let count = 1; count <= 40; count++)
+      for (const width of [150, WIDTH, 684]) {
+        const { size, lines } = fitWord("あ".repeat(count), 84, width);
+        expect(size * Math.ceil(count / lines)).toBeLessThanOrEqual(width);
+        expect(lines).toBeLessThanOrEqual(3);
+      }
+  });
+
+  it("counts a kanji of two code units as one character", () => {
+    expect(fitWord("𠮟る𠮟", 84, WIDTH)).toEqual({ size: 84, lines: 1 });
   });
 });
