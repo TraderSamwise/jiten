@@ -21,6 +21,10 @@ const UNLINKED_DATA = [
   "OtherDiagnosticData", // Error reports, on phones from build 27 on.
 ];
 
+/** A list that somebody exported, in a file that ends in .jiten. */
+const LIST_TYPE = "tokyo.jiten.list";
+const LIST_MIME = "application/vnd.jiten.list+json";
+
 const collected = (isLinked) => (type) => ({
   NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
   NSPrivacyCollectedDataTypeLinked: isLinked,
@@ -46,6 +50,34 @@ module.exports = {
         AppGroup: "group.tokyo.jiten.mobile",
         AppGroupIdentifier: "group.tokyo.jiten.mobile",
         ITSAppUsesNonExemptEncryption: false,
+        // Files that other apps can open with Jiten, see lib/incoming-file.ts. It gets a copy.
+        LSSupportsOpeningDocumentsInPlace: false,
+        CFBundleDocumentTypes: [
+          {
+            CFBundleTypeName: "Jiten list",
+            CFBundleTypeRole: "Viewer",
+            LSHandlerRank: "Owner",
+            LSItemContentTypes: [LIST_TYPE],
+          },
+          {
+            CFBundleTypeName: "Text",
+            CFBundleTypeRole: "Viewer",
+            // Offered, but never what a text opens with by itself.
+            LSHandlerRank: "Alternate",
+            LSItemContentTypes: ["public.plain-text"],
+          },
+        ],
+        UTExportedTypeDeclarations: [
+          {
+            UTTypeIdentifier: LIST_TYPE,
+            UTTypeDescription: "Jiten list",
+            UTTypeConformsTo: ["public.json"],
+            UTTypeTagSpecification: {
+              "public.filename-extension": ["jiten"],
+              "public.mime-type": [LIST_MIME],
+            },
+          },
+        ],
         // Never shown, as nothing asks for them. Apple refuses an upload without it, since
         // expo-file-system has code that can read them.
         NSPhotoLibraryUsageDescription:
@@ -78,6 +110,12 @@ module.exports = {
       versionCode: APP_VERSION.buildNumber,
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
+      // Each by itself, as Android mixes what stands in one filter.
+      intentFilters: ["text/plain", LIST_MIME].map((mimeType) => ({
+        action: "VIEW",
+        category: ["DEFAULT"],
+        data: [{ scheme: "content", mimeType }],
+      })),
     },
     web: {
       bundler: "metro",
