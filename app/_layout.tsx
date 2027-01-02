@@ -180,6 +180,10 @@ export default function RootLayout() {
                     name="import-article"
                     options={{ headerShown: false, animation: "none" }}
                   />
+                  <Stack.Screen
+                    name="import-file"
+                    options={{ headerShown: false, animation: "none" }}
+                  />
                 </Stack>
               </KeyboardDismissView>
             </AppShell>

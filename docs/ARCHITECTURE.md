@@ -498,6 +498,15 @@ A sync brings the rows of books before their texts, and can be cut off between t
 
 A Syosetu chapter is known only by its number, which moves on when the author inserts another before it. So a stored copy counts as the listed chapter only if its title ends the same and it is not older than `numberedAt`; otherwise the chapter is stored as a new book, and the other stays. Not noticed: a chapter that was deleted, if the one now at its number has the same title. A copy older than `revisedAt` still opens, marked in the list, and "Download again" stores the text of today beside it. That is never done unasked, since the place reached belongs to the older text. The age of a copy is its `created_at`, also for a saved book that a sync brought without its text and that got it here, so a revision from before that is marked although the text has it. Noting the time on the device instead does not work: the sync can still write the older text into the row, and the mark would then be missing.
 
+#### Files from other apps (`app/+native-intent.ts`, `lib/incoming-file.ts`, `app/import-file.tsx`)
+
+- From build 28 on, Files, mails and messages offer Jiten for texts and for `.jiten` lists. What is offered stands in `app.config.js` and is part of the native build. All else is JavaScript
+- The system hands over the address of the file as a link, which expo-router would take for a page. So `redirectSystemPath()` keeps the address in memory and leads to `/import-file` with a number. No link can name a file, and the page reads only what iOS has put into `Documents/Inbox`, or a `content:` address on Android. There it reads a copy, as `expo-file-system` reads the bytes of other apps' files only so
+- What is in the file decides, not its name: a list goes to the import of lists (`useListImport()`), a text to that of books (`readBookText()`, `useStoreBook()`), the same as behind the buttons. Nothing is stored before the person agrees. A backup is not restored from here: the page says so and opens Settings. A file over 50 MB, one that is no text, or one that is not there any more is refused with the reason
+- iOS's copy is deleted once the file is done with, also after a refusal
+- When the app starts afresh, as for an update, the system hands over the same file again. It then opens what the file led to before (`pathOfDone()`), and does not ask twice: on iOS if the copy is gone, as one that is there is another file of that name, and on Android for five minutes
+- **Not covered:** Android names few files, so a text can be called by its first words. If it starts the app afresh later than that, the app asks once more. Most apps there send a `.jiten` file without saying what it is, which needs "Import" in Lists. Phones also offer Jiten for other plain text, such as `.csv`. The website
+
 #### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
 
 - `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
