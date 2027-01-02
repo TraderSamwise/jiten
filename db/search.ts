@@ -1082,7 +1082,9 @@ function matchGlosses(
   list?: Set<number>,
 ): Promise<GlossMatch[]> {
   // The group with the fewest texts finds the words, and only these are asked for the other groups.
-  const sorted = [...groups].sort((a, b) => a.length - b.length);
+  // A single letter is in most words, so a group with one comes last.
+  const hasLetter = (texts: string[]) => Number(texts.some((text) => text.length === 1));
+  const sorted = [...groups].sort((a, b) => hasLetter(a) - hasLetter(b) || a.length - b.length);
   const conditions = sorted.map((texts) =>
     texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR "),
   );

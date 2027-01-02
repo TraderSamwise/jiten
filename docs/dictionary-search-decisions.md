@@ -116,8 +116,13 @@ three runs; the texts are those of the synonym statement, for all words of the p
 
 - **The gain is greatest where one word has no synonyms,** as "go" has none. Where both have about 15, one of them still has
   to be looked for with all its texts in all meanings, and that is what remains.
-- **The number of texts stands for how long the search takes,** not for how many entries it finds. That number is known before
-  the search; how many entries a word has is not.
+- **A word of one letter comes last,** however few texts it has. "i" is in 174,000 of 215,000 entries, and asking all of these
+  for the other word takes longer than going through all meanings once. In Node with the website's SQLite, one statement
+  of "i think" took 411 ms before, 1,906 with "i" first, and 187 with "i" last; one of "t shirt" 430, 855 and 119.
+  In Chromium all changed statements of "i think" went from 4,967 to 3,248 ms, "t shirt" 3,810 to 2,211, "vitamin c" 1,978
+  to 652.
+- **Frequent words of two letters or more may come first:** the synonym statement of "do business" went from 3,548 to 222 ms.
+  "in", "to", "be" and "a" are not looked for at all in a phrase.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
