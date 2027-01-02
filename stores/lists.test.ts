@@ -61,16 +61,18 @@ it("counts a lesson with no mode chosen by the course's own reviews", async () =
   });
 });
 
-it("puts a list that is made where it is after the next load, on top of the older ones", async () => {
+it("puts a list that is made where the next load has it, on top of the older ones", async () => {
   const names = () => useListsStore.getState().lists.map(({ name }) => name);
   await useListsStore.getState().load(db);
-  for (const name of ["First", "Second", "Third"]) {
+  for (const [i, name] of ["First", "Second", "Third", "Fourth"].entries()) {
     await createList(db, name);
+    // Some are there from the database, and some were made since.
+    if (i === 1) await useListsStore.getState().load(db);
     // No two in the same millisecond, as `load()` could then have them either way round.
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
   const atOnce = names();
   await useListsStore.getState().load(db);
-  expect(atOnce).toEqual(["Third", "Second", "First"]);
+  expect(atOnce).toEqual(["Fourth", "Third", "Second", "First"]);
   expect(names()).toEqual(atOnce);
 });
