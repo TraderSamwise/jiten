@@ -1187,22 +1187,27 @@ that gave way, 正しく まさしく or 越え ごえ, is still marked on the c
 
 2027-01-01, JTN-294. 雨が降り had お over 降, as バスを降り has, 大学に通って とお, 金の指輪 かね and 煙草を止めた と. The dictionary has both words, and only what stands around tells
 which is meant. `reading-in-place.ts` has rules for 31 kanji: the reading that was given too rarely, and the places where it is right. The page and a tap ask the same rules, and no rule looks further back
-than the 15 characters that a tap has in front of it, nor over the end of a sentence.
+than 12 characters, so that a tap in the middle of a word still sees them, nor over the end of a sentence.
 
-Counted on 20,035 lines with one of the kanji or counts of this and the next section, from Tatoeba, modern books and the Chinese classics, and 2,000 others. With names off 650 places of Tatoeba go from wrong to
+Counted on 20,035 lines with one of the kanji or counts of this and the next section, from Tatoeba, books and novels about old China, and 2,000 others. With names off 650 places of Tatoeba go from wrong to
 right by its index and 26 from right to wrong; of the 26 most are the index's own fault, 年に３５週間 とし, 法律の下 した and 一行おきに いっこう. With names on it is 648 and 26.
 
-- **A verb goes by its object or its place**: 開く by 窓を and 視界が, 降る by rain and snow, 通う by 学校に, 止める やめる by 仕事を, 退ける by 要求を, 被る by 損害を.
-- **行った is おこなった behind what is done**, 実験を行った, which is a noun of two kanji or in katakana, and not behind what is walked along, 国境を, 海岸を and 駅前を.
+- **A verb goes by its object or its place**: 開く by 窓を and 視界が, 降る by rain and snow, 通う by 学校に, 止める やめる by 仕事を, 退ける by 要求を, 被る by 損害を. 開けば is ひらけば, 車から降りた おりた
+  also in the rain, and what another does, 涙が流れるのを止められない, is とめる.
+- **行った is おこなった behind what is done**, 実験を行った, which is a noun of two kanji or in katakana, and not behind what is walked along, 国境を, 海岸を and 駅前を, nor 見学に行った.
 - **金 is きん before what is made of gold** and beside another metal, **表 ひょう** where it has rows or shows something, **空 から** of what holds something, **風 ふう** behind 変な and という, **床 とこ** where
-  somebody goes to bed, **種 しゅ** behind ある and 同じ, **額 がく** behind what is paid, **値 ね** where it rises or is asked.
-- **辛い is からい only where something to eat is near**, or in 辛いもの, and else つらい. 見るのは辛いものがある is つらい. 辛くも is からくも.
-- **大 is だい and 御 ご before two kanji**, 大論争 and 御意見, but for the words that are Japanese, 大廊下 and 御提灯.
+  somebody goes to bed, and not 床にはいろいろ, **種 しゅ** behind ある and 同じ, **額 がく** behind what is paid, **値 ね** where it rises or is asked, but あたい of what is measured, 血糖の値.
+- **辛い is からい only where something to eat is near**, or in 辛いもの and 辛いのが好き, and else つらい. 見るのは辛いものがある is つらい. 辛くも is からくも.
+- **大 is だい and 御 ご before two kanji**, 大論争 and 御意見, but for the words that are Japanese, 大廊下 and 御提灯, of which there is a list: the dictionary does not tell which they are.
 
 **Accepted, by name:** 腐るのを止める, to keep it from going bad, is やめる now, and so is 口論するのを止めた, where somebody else may have stopped them. 彼女が外国に行くのは止められない and 喧嘩を止めようとした can be either, and had とめる. あなたの値が下がりますよ,
 somebody's worth, is ね and was あたい, and 打側みて is がわ, where 側む is meant.
 
-**Left:** 後 behind a noun, 手術後 and 彼は後に, 金をくれ, 額 at the head of a sentence, 意図的に行った, and a verb whose object is further in front than 15 characters.
+A second reader took 200 of the changed places blind, each with both readings in an order by chance: 179 for the new one, 6 for the one before, 11 for either and 4 for neither. They then looked for sentences that the rules
+had not met, 道の端に退いた, 生まれた年に三人 and 湿った風に, and the rules were narrowed until those had the reading of before again. What is still wrong of them: 雪 and a verb far behind it, a word that is not in a
+list, as 御帳 and food in katakana, and 教えられる側から見る, where a tap answers そばから as it did.
+
+**Left:** 後 behind a noun, 手術後 and 彼は後に, 金をくれ, 額 at the head of a sentence, もう若くはない, which a tap takes for もしくは as before, and a verb whose object is further in front than 12 characters.
 
 ### Counts that a rarer word takes
 
@@ -1211,18 +1216,18 @@ what stands around the count, for the page and for a tap.
 
 - **二十年, 四十日 and 百歳 are always counted.** はたとせ and ひゃくねん are in no text here but in verses, and しとか is a place. 五十日 is いそか nowhere, and ごとび only before 渋滞, 混む or 支払. 三十日 is
   さんじゅうにち but for 大三十日. A tap does not answer with the rarer word either, and a tap on 五十日 answers 五十, as on 六十日.
-- **五分 is minutes** where one waits, is late, walks or needs them, behind an hour or 歩いて, and before seconds. 十分 is so too, but 十分休んだ, 十分早い and 歩いて十分だ are "enough". It is none before の and a
+- **五分 is minutes** where one waits, is late, walks or needs them, behind an hour or 歩いて, and before seconds. 十分 is so too, but 十分休んだ, もう十分待った, 十分早い and 歩いて十分だ are "enough". It is none before の and a
   number, 三分の一, in 五分咲き, nor behind 割, 度, 寸, 尺, 厘 and 両.
-- **一日 is ついたち behind a month**, 五月一日 and 先月一日. **一月 is いちがつ** in a date, behind a year and beside another month, and ひとつき in 一月ほど and 一月前.
+- **一日 is ついたち behind a month**, 五月一日 and 先月一日, but not 今月一日も休まない. **一月 is いちがつ** in a date, behind a year and beside another month, and ひとつき in 一月ほど, 一月前 and 来て一月になる.
 - **午後一時** is no longer 午後一 ごごいち and 時. **一時に** is いちじに behind 午後 and where something begins, and else いちどきに, which it is nearly always in the books.
-- **一行 is いちぎょう** where it is written or read, and **一間 ひとま** behind 畳.
+- **一行 is いちぎょう** where it is written or read, and いっこう in 最後の一行が着く, and **一間 ひとま** behind 畳 and 畳半.
 - **四 and 七 before 十分 are よん and なな**, 四十分 よんじゅっぷん, and し and しち only before another digit, 四五分.
 - **日 by itself behind a number is にち** and 日間 にちかん, where 四十日 had ひ.
 
 Together with the section above the page is read wrong in about 1.5 of 1,000 words with kanji of Tatoeba, where it was 3.3: 24,000 sentences at random, 81,930 such words, 483 that differ from the index, where it was 615,
 and about 120 real faults among them, each read. What is left most often is a word that takes the kana in front of it along, この間|違い あいだちがい, て形|を けい, と金|が きん and その気|の毒 けのどく, and then 止める, 種, 町中 and 綿.
 
-**Accepted, by name:** 一月も二月も has に over 二月, 三十日 is みそか nowhere, and 一日 alone stays いちにち, also where a diary means the first. 五分だ alone, 五分の and 五分で without a verb of motion stay ごぶ.
+**Accepted, by name:** 一月も二月も has に over 二月, 三十日 is みそか nowhere, and 一日 alone stays いちにち, also where a diary means the first. 五分だ alone, 五分の, and 五分で without 終わる, 済む, 食べる, 作る, 着く or the like stay ごぶ.
 
 ### 方 is ほう where a side is meant
 
