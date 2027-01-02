@@ -1189,15 +1189,15 @@ that gave way, 正しく まさしく or 越え ごえ, is still marked on the c
 which is meant. `reading-in-place.ts` has rules for 31 kanji: the reading that was given too rarely, and the places where it is right. The page and a tap ask the same rules, and no rule looks further back
 than 12 characters, so that a tap in the middle of a word still sees them, nor over the end of a sentence.
 
-Counted on 20,035 lines with one of the kanji or counts of this and the next section, from Tatoeba, books and novels about old China, and 2,000 others. With names off 650 places of Tatoeba go from wrong to
-right by its index and 26 from right to wrong; of the 26 most are the index's own fault, 年に３５週間 とし, 法律の下 した and 一行おきに いっこう. With names on it is 648 and 26.
+Counted on 20,035 lines with one of the kanji or counts of this and the next section, from Tatoeba, books and novels about old China, and 2,000 others. With names off 647 places of Tatoeba go from wrong to
+right by its index and 25 from right to wrong; of the 25 most are the index's own fault, 年に３５週間 とし, 法律の下 した and 一行おきに いっこう. With names on it is 645 and 25.
 
 - **A verb goes by its object or its place**: 開く by 窓を and 視界が, 降る by rain and snow, 通う by 学校に, 止める やめる by 仕事を, 退ける by 要求を, 被る by 損害を. 開けば is ひらけば, 車から降りた おりた
   also in the rain, and what another does, 涙が流れるのを止められない, is とめる.
 - **行った is おこなった behind what is done**, 実験を行った, which is a noun of two kanji or in katakana, and not behind what is walked along, 国境を, 海岸を and 駅前を, nor 見学に行った.
-- **金 is きん before what is made of gold** and beside another metal, **表 ひょう** where it has rows or shows something, **空 から** of what holds something, **風 ふう** behind 変な and という, **床 とこ** where
-  somebody goes to bed, and not 床にはいろいろ, **種 しゅ** behind ある and 同じ, **額 がく** behind what is paid, **値 ね** where it rises or is asked, but あたい of what is measured, 血糖の値.
-- **辛い is からい only where something to eat is near**, or in 辛いもの and 辛いのが好き, and else つらい. 見るのは辛いものがある is つらい. 辛くも is からくも.
+- **金 is きん before what is made of gold** and beside another metal, but not 金がとれる, **表 ひょう** where it has rows or shows something, **空 から** of what holds something, **風 ふう** behind 変な and という, **床 とこ** where
+  somebody goes to bed, and not 床にはいろいろ or 床から出た釘, **種 しゅ** behind ある and 同じ, **額 がく** behind what is paid, **値 ね** where it rises or is asked, but あたい of what is measured, 血糖の値.
+- **辛い is からい only where something to eat is near**, or in 辛いもの and 辛いのが好き, and else つらい. 見るのは辛いものがある is つらい. 辛いから気をつけて is からい and 辛くも からくも.
 - **大 is だい and 御 ご before two kanji**, 大論争 and 御意見, but for the words that are Japanese, 大廊下 and 御提灯, of which there is a list: the dictionary does not tell which they are.
 
 **Accepted, by name:** 腐るのを止める, to keep it from going bad, is やめる now, and so is 口論するのを止めた, where somebody else may have stopped them. 彼女が外国に行くのは止められない and 喧嘩を止めようとした can be either, and had とめる. あなたの値が下がりますよ,
@@ -1206,6 +1206,8 @@ somebody's worth, is ね and was あたい, and 打側みて is がわ, where �
 A second reader took 200 of the changed places blind, each with both readings in an order by chance: 179 for the new one, 6 for the one before, 11 for either and 4 for neither. They then looked for sentences that the rules
 had not met, 道の端に退いた, 生まれた年に三人 and 湿った風に, and the rules were narrowed until those had the reading of before again. What is still wrong of them: 雪 and a verb far behind it, a word that is not in a
 list, as 御帳 and food in katakana, and 教えられる側から見る, where a tap answers そばから as it did.
+
+**Left, and worse than before:** 気をつけて。辛いよ and 甲州葉の辛い煙草 as つら, 先手に加わるのをお止めなされた as や and 王の側に在った as がわ.
 
 **Left:** 後 behind a noun, 手術後 and 彼は後に, 金をくれ, 額 at the head of a sentence, もう若くはない, which a tap takes for もしくは as before, and a verb whose object is further in front than 12 characters.
 
