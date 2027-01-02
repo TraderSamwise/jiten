@@ -27,7 +27,7 @@ const commit = (...files: string[]) => {
   return git("rev-parse", "HEAD");
 };
 /** As Vercel runs it, in the root of the repository. */
-const answer = (env: Record<string, string>) => {
+const answer = (env: Record<string, string | undefined>) => {
   const command = vercel.ignoreCommand.replace("scripts/", `${ROOT}/scripts/`);
   const { PATH = "" } = process.env;
   return spawnSync("sh", ["-c", command], { cwd: repo, env: { PATH, ...env } as never }).status;
@@ -107,10 +107,23 @@ it("skips every other build, whatever changed", () => {
   for (const VERCEL_ENV of ["preview", "development", "staging"])
     expect(answer({ VERCEL_ENV, VERCEL_GIT_PREVIOUS_SHA: since })).toBe(SKIPS);
   expect(answer({ VERCEL_ENV: "preview" })).toBe(SKIPS);
+  // Should Vercel not say what kind of build it is there either.
+  for (const VERCEL_GIT_COMMIT_REF of ["fix/abc", "masters"])
+    for (const kind of [{}, { VERCEL_ENV: "" }])
+      expect(answer({ ...kind, VERCEL_GIT_COMMIT_REF })).toBe(SKIPS);
 });
 
-it("builds if Vercel does not say what kind of build it is", () => {
-  const since = git("rev-parse", "HEAD");
+/** What it does for production at this step, seen on 1 January 2027. */
+it.each([
+  ["is empty", { VERCEL_ENV: "" }],
+  ["is empty, and the branch is named", { VERCEL_ENV: "", VERCEL_GIT_COMMIT_REF: "master" }],
+  ["is empty, and so is the branch", { VERCEL_ENV: "", VERCEL_GIT_COMMIT_REF: "" }],
+  ["is not there", {}],
+])("goes by what changed on master if the kind of build %s", (_, env) => {
+  const first = git("rev-parse", "HEAD");
   commit("lib/a.ts");
-  expect(answer({ VERCEL_GIT_PREVIOUS_SHA: since })).toBe(BUILDS);
+  expect(answer({ ...env, VERCEL_GIT_PREVIOUS_SHA: first })).toBe(BUILDS);
+  const second = git("rev-parse", "HEAD");
+  commit("docs/A.md");
+  expect(answer({ ...env, VERCEL_GIT_PREVIOUS_SHA: second })).toBe(SKIPS);
 });

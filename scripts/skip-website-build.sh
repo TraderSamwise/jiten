@@ -2,8 +2,10 @@
 # Vercel runs this before each build (`ignoreCommand` in vercel.json): 0 skips the build, 1 lets it go on.
 # See "Deployments of the website" in docs/ARCHITECTURE.md.
 
-# Without the variable nobody would notice that the website is never built again, so build then.
+# At this step Vercel leaves VERCEL_ENV empty for production, although its documentation says otherwise. So empty
+# has to build, or master is never deployed again. Any other branch than master is told by its name as well.
 [ "${VERCEL_ENV:-production}" = production ] || exit 0
+[ "${VERCEL_GIT_COMMIT_REF:-master}" = master ] || exit 0
 
 # Git fails if there is no last deployment, or if its commit is not in the shallow clone: then build.
 same() {
