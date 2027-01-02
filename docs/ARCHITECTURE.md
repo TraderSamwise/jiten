@@ -1637,7 +1637,7 @@ The download queue runs sequentially in priority order:
 4. **Strokes** — kanji stroke order data (~10MB)
 5. **Extended** — synonyms and names (~110MB)
 
-On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
+On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced. And with `finalizeUnusedStatementsBeforeClosing: false`: otherwise a close, also the one at a reload of the app, first ends every statement of the connection. Full-text search keeps some of its own, which the `quick_check` below makes too, and ends them again as the database closes, which crashes the app. So whoever prepares a statement has to end it, as `getAllAsync()` and its like do.
 
 On web a download from which nothing comes for 30 seconds fails (`fetchBody()`), so that it can be tried again.
 

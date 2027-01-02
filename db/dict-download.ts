@@ -6,6 +6,7 @@ import { DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import { logDamage, noteFileWork } from "./dictionary-errors";
 import {
   brokenOff,
+  closeDbFile,
   deleteDbFile,
   finishInstall,
   installDbFile,
@@ -199,7 +200,7 @@ export async function noteSmallVersion(): Promise<void> {
   const noted = await getLocalVersion();
   if (noted === null) return;
   const small = await openDbFile(DB_NAME);
-  const own = await readFileVersion(small).finally(() => small.closeAsync());
+  const own = await readFileVersion(small).finally(() => closeDbFile(small));
   if (own !== null && own < noted) await AsyncStorage.setItem(VERSION_KEY, String(own));
 }
 
@@ -322,7 +323,7 @@ async function prepareFullDictionary(filename: string, version: number): Promise
     console.warn("[DB] The full dictionary does not open:", err);
     throw /malformed|not a database/.test(String(err)) ? new NotWholeError() : err;
   } finally {
-    await db.closeAsync();
+    await closeDbFile(db);
   }
 }
 
