@@ -28,12 +28,14 @@ const SIZE_LIMIT_TIMEOUT_MS = 3_000;
 const NOTE_TIMEOUT_MS = 300;
 /** Nor than this for the count of all databases, after one was made. */
 const COUNT_TIMEOUT_MS = 2_000;
+/** Nor than this for a deletion, or the request would end before anybody is told that it failed. */
+const DELETE_TIMEOUT_MS = 6_000;
 /** Nor than this for the rows that were read, which the host is asked beside the token. */
 const USAGE_TIMEOUT_MS = 1_500;
 
 /**
  * How many rows of a database may be read in a calendar month, unless `TURSO_ROWS_READ_A_MONTH` says otherwise. To
- * compare all of two years of data with the cloud reads up to 70,000, so that is about 700 times.
+ * compare all of two years of data with the cloud reads about 45,000, and 70,000 up to OTA 52: over 700 times.
  */
 const ROWS_READ_A_MONTH = 50_000_000;
 function rowsReadLimit(): number {
@@ -51,12 +53,15 @@ function rowsReadLimit(): number {
 const nameOf = (userId: string) =>
   `user-${createHash("sha256").update(userId).digest("hex").slice(0, 32)}`;
 
+/** With a cause for those who run the server, which the answer leaves out. It names no user. */
+const because = (cause: string, err: ApiError) => Object.assign(err, { cause });
+
 export function setting(name: string): string {
   // A line break at the end, as a paste can leave it, breaks the address and the webhook's secret.
   const value = process.env[name]?.trim();
   if (value) return value;
   console.error(`[user-database] Missing ${name}`);
-  throw new ApiError(500, "Server misconfigured");
+  throw because(`Missing ${name}`, new ApiError(500, "Server misconfigured"));
 }
 
 /** So many databases are in use when those who run the server are told, and at each ten more. */
@@ -84,7 +89,7 @@ async function askHost(
     },
   ).catch((err) => {
     console.error("[user-database] Turso did not answer:", err);
-    throw unavailable();
+    throw because("Turso did not answer", unavailable());
   });
   if (response.ok || expected.includes(response.status)) return response;
   const answer = await response.text();
@@ -92,7 +97,7 @@ async function askHost(
   // Of all that it refuses, a limit of the plan is a new database's alone. Its status is not documented.
   if (method === "POST" && !path && response.status < 500)
     await warnLead("no-database", `Turso gives no new database (${response.status})`);
-  throw unavailable();
+  throw because(`Turso answered ${response.status}`, unavailable());
 }
 
 /** All databases of the plan count, not only those of users. Never throws. */
@@ -159,17 +164,24 @@ async function limitSize(name: string): Promise<void> {
 /** Deletes the user's database, if there is one, and the note of its size limit. Fails if either cannot be deleted. */
 export async function deleteDatabase(userId: string): Promise<void> {
   const name = nameOf(userId);
-  const { status } = await askHost("DELETE", `/${name}`, [404]).catch(async (err) => {
-    await warnLead("not-deleted", "The database of a deleted account could not be deleted");
-    throw err;
-  });
-  if (status !== 404) console.log(`[user-database] Deleted ${name}`);
-  limited.delete(name);
-  if (isQuotaDbConfigured())
-    await forgetSizeLimit(name).catch((err) => {
-      console.error(`[user-database] Could not forget the size limit of ${name}:`, err);
-      throw new ApiError(503, "Could not delete all of the account. Try again in a moment.");
+  try {
+    const asked = askHost("DELETE", `/${name}`, [404]);
+    const { status } = await withLimit(asked, DELETE_TIMEOUT_MS).catch((err) => {
+      throw err instanceof ApiError ? err : because("Turso took too long", unavailable());
     });
+    if (status !== 404) console.log(`[user-database] Deleted ${name}`);
+    limited.delete(name);
+    if (isQuotaDbConfigured())
+      await forgetSizeLimit(name).catch((err) => {
+        console.error(`[user-database] Could not forget the size limit of ${name}:`, err);
+        const message = "Could not delete all of the account. Try again in a moment.";
+        throw because("The note of its size limit stays", new ApiError(503, message));
+      });
+  } catch (err) {
+    const { cause, message } = err as Error;
+    await warnLead("not-deleted", `A deleted account still has data here. ${cause ?? message}`);
+    throw err;
+  }
 }
 
 /** Makes the user's database, if there is none. False, and no database, if there is no such user. */

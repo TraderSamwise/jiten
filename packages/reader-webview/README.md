@@ -61,7 +61,7 @@ The slice may start earlier and end later, at `slice.charOffset` and `slice.endC
 
 **Forward prefetch**: When `pageRendered` reports fewer than five `pagesAhead`, or a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left. Only one piece is rendered at a time, as a late second one would cut off what came since. If it cannot be rendered, `onPartFailed` tells the app once, and the next press asks for it again. A press at the edge of what is loaded waits for the text behind it, in both directions: once that is there, the page turns once, and where it was not full only as far as the text that is new, so that nothing is passed over.
 
-**Backward prefetch**: When the user navigates to early pages, RN sends `setPrevContent` which calls `prependBackSlice()` — prepending earlier content to the right side of `#page` and adjusting the spacer/scroll to keep the current page stable. It names the place that the content goes before (`endChar`), and the page takes none that would leave a gap.
+**Backward prefetch**: When the user navigates to early pages, RN sends `setPrevContent` which calls `prependBackSlice()` — prepending earlier content to the right side of `#page` and adjusting the spacer/scroll to keep the current page stable. It names the place that the content goes before (`endChar`), and the page takes none that would leave a gap. The first page of a book is the one that nothing shows before: a blank line, as Aozora's books begin with, is no page of its own.
 
 **Letting go**: 40 pages on, the page takes away what was read, but for the last 20 pages or more, and sends `frontLetGo` with the place where it begins now.
 
@@ -192,20 +192,21 @@ A resize and a reload go the same way. Several in one frame are laid out once, a
 
 ## File Map
 
-| File                | Purpose                                                         |
-| ------------------- | --------------------------------------------------------------- |
-| `reader.css`        | Styles with template variables (`__BG__`, `__FG__`, etc.)       |
-| `src/index.ts`      | Init: DOM refs, event listeners, initial pagination + alignment |
-| `src/state.ts`      | Shared mutable state object                                     |
-| `src/pagination.ts` | Paginate, align, measure, navigate, prepend/replace content     |
-| `src/text.ts`       | TreeWalker, char offset resolution, text extraction             |
-| `src/bridge.ts`     | WebView ↔ RN message handler                                    |
-| `src/highlight.ts`  | Word highlight (CSS Custom Highlight API with span fallback)    |
-| `src/japanese.ts`   | Character classification, word boundary heuristics              |
-| `src/touch.ts`      | Touch/swipe gesture handling                                    |
-| `src/mouse.ts`      | Mouse drag-select (web)                                         |
-| `build.ts`          | esbuild script → `bundle.ts`                                    |
-| `bundle.ts`         | Built JS + CSS strings, imported by `reader-html.ts`            |
+| File                | Purpose                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `reader.css`        | Styles with template variables (`__BG__`, `__FG__`, etc.)                                     |
+| `src/index.ts`      | Init: DOM refs, event listeners, initial pagination + alignment                               |
+| `src/state.ts`      | Shared mutable state object                                                                   |
+| `src/pagination.ts` | Paginate, align, measure, navigate, prepend/replace content                                   |
+| `src/text.ts`       | TreeWalker, char offset resolution, text extraction                                           |
+| `src/bridge.ts`     | WebView ↔ RN message handler                                                                  |
+| `src/drag.ts`       | The selection that a mouse or a finger makes, which stays with its characters as text arrives |
+| `src/highlight.ts`  | Word highlight (CSS Custom Highlight API with span fallback)                                  |
+| `src/japanese.ts`   | Character classification, word boundary heuristics                                            |
+| `src/touch.ts`      | Touch/swipe gesture handling                                                                  |
+| `src/mouse.ts`      | Mouse drag-select (web)                                                                       |
+| `build.ts`          | esbuild script → `bundle.ts`                                                                  |
+| `bundle.ts`         | Built JS + CSS strings, imported by `reader-html.ts`                                          |
 
 ### RN-side files
 

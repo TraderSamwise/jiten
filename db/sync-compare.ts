@@ -157,7 +157,8 @@ const DAY = 10;
 
 /**
  * The sums of each day, one day after the other through the index by date. To group all rows by
- * their day, SQLite sorts them, and the server reads each row twice.
+ * their day, SQLite sorts them, and the server reads each row twice. `isWhole()` has to confirm the
+ * answer: a date can hold anything, and with a NUL in one the search never gets past it.
  */
 function sumsByDay({ name, pk, timestampCol: at }: Scope["table"], { sql, args }: Condition) {
   // No character comes after that one. A date that is shorter than a day is a group by itself.
@@ -165,16 +166,19 @@ function sumsByDay({ name, pk, timestampCol: at }: Scope["table"], { sql, args }
   const firstDay = (where: string) =>
     `(SELECT substr(${at}, 1, ${DAY}) FROM ${name} WHERE ${at} ${where} ORDER BY ${at} LIMIT 1)`;
   return {
-    // UNION stops at a day that was there, should a damaged date lead back to one.
+    // After the last day comes a NULL. UNION stops without it at a day that was there already.
     sql: `WITH RECURSIVE days(day) AS (
         SELECT ${firstDay(">= ''")} UNION
         SELECT ${firstDay(`> ${end}`)} FROM days WHERE day IS NOT NULL)
       SELECT day AS name, (SELECT json_array(COUNT(*), SUM(${mark(pk, at)})) FROM ${name}
         WHERE ${at} >= day AND ${at} <= ${end} AND substr(${at}, 1, ${DAY}) = day AND ${sql}) AS sums
-      FROM days WHERE day IS NOT NULL`,
+      FROM days`,
     args,
   };
 }
+
+/** Whether the search for days went on until there was no later date. */
+const isWhole = (rows: Row[]) => rows.some(({ name }) => name === null);
 
 /** Sum up both sides of each scope in groups. */
 async function sumUp(
@@ -184,17 +188,27 @@ async function sumUp(
 ): Promise<Group[][]> {
   const [here, there] = await Promise.all(
     sides.map(async (side) => {
+      const grouped = ({ table, where }: Scope) => {
+        const { sql, args } = both(side.takesPart(table.name), where);
+        return {
+          sql: `SELECT ${groupBy(table)} AS name, COUNT(*) AS n, SUM(${mark(table.pk, table.timestampCol)}) AS sum FROM ${table.name} WHERE ${sql} AND ${table.timestampCol} IS NOT NULL GROUP BY 1`,
+          args,
+        };
+      };
+      const isByDay = ({ table, where }: Scope) =>
+        side.isServer && where === everything && BY_DATE.includes(table.name);
       const answers = await side.ask(
-        scopes.map(({ table, where }) => {
-          const { sql, args } = both(side.takesPart(table.name), where);
-          if (side.isServer && where === everything && BY_DATE.includes(table.name))
-            return sumsByDay(table, { sql, args });
-          return {
-            sql: `SELECT ${groupBy(table)} AS name, COUNT(*) AS n, SUM(${mark(table.pk, table.timestampCol)}) AS sum FROM ${table.name} WHERE ${sql} AND ${table.timestampCol} IS NOT NULL GROUP BY 1`,
-            args,
-          };
-        }),
+        scopes.map((scope) =>
+          isByDay(scope)
+            ? sumsByDay(scope.table, side.takesPart(scope.table.name))
+            : grouped(scope),
+        ),
       );
+      const unsure = scopes.flatMap((scope, i) =>
+        isByDay(scope) && !isWhole(answers[i]) ? i : [],
+      );
+      const again = unsure.length > 0 ? await side.ask(unsure.map((i) => grouped(scopes[i]))) : [];
+      unsure.forEach((i, n) => (answers[i] = again[n]));
       return answers.map((rows) =>
         rows.flatMap((row) => {
           if (row.sums === undefined) return row;

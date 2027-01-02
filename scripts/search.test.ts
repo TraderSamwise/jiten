@@ -1071,6 +1071,38 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(results).toMatchObject({ firstWord, firstName: { kana }, japanese: [] });
     });
 
+    test("a search that nobody waits for any more asks neither database again", async () => {
+      const asked = new Set<string>();
+      let statements = 0;
+      let wanted = Infinity;
+      const counted = (name: string, of: SQLiteDatabase) => {
+        const count = (kind: string) => {
+          asked.add(`${name} ${kind}`);
+          statements++;
+        };
+        return {
+          getAllAsync: async (sql: string, params: unknown[] = []) => {
+            count("rows");
+            return of.getAllAsync(sql, params as string[]);
+          },
+          getFirstAsync: async (sql: string, params: unknown[] = []) => {
+            count("row");
+            return of.getFirstAsync(sql, params as string[]);
+          },
+        } as unknown as SQLiteDatabase;
+      };
+      const [dict, names] = [counted("dict", db), counted("names", extDb)];
+      const stopped = () => search(dict, "ももこは学生だ", 50, names, () => statements < wanted);
+      await stopped();
+      expect([...asked].sort()).toEqual(["dict row", "dict rows", "names row", "names rows"]);
+      const all = statements;
+      for (wanted = 0; wanted < all; wanted += 5) {
+        statements = 0;
+        await stopped().catch((error) => expect(String(error)).toContain("outdated"));
+        expect(statements).toBe(wanted);
+      }
+    });
+
     test("has the spelling in kanji only if the text has it", async () => {
       const names = await Promise.all(
         ["ももこは学生だ", "田中さんが来た。"].map((text) => search(db, text, 50, extDb)),

@@ -51,7 +51,7 @@ vi.mock("@clerk/clerk-expo", () => ({
 
 import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
-import { isNothingElsewhere } from "@/lib/nothing-elsewhere";
+import { forgetNothingElsewhere, isNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { startClerk, type Refusal } from "./clerk-server";
 
 const RESET = { strategy: "reset_password_email_code", email_address_id: "ann" };
@@ -70,6 +70,7 @@ const refuse = (status: number, code: string, long_message?: string, field?: str
 };
 
 beforeEach(async () => {
+  await forgetNothingElsewhere("ann");
   Object.assign(script, {
     sign_ins: () => ({
       status: "needs_first_factor",
@@ -504,7 +505,10 @@ it("takes an address and a code with a space behind it, as a phone's keyboard le
     ["POST /client/sign_ins", { identifier: "ann@example.test" }],
     ["POST /client/sign_ups", { email_address: "ann@example.test" }],
   ]);
-  script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
+  script.attempt_verification = () => ({
+    ...{ status: "complete", created_session_id: "session", created_user_id: "ann" },
+  });
+  expect(await isNothingElsewhere("ann")).toBe(false);
   type("Verification code", "123456 ");
   click("Verify Email");
   await waitFor(() => expect(h.setActive).toHaveBeenCalled());

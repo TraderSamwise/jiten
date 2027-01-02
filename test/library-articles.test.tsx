@@ -29,7 +29,8 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   RefreshControl: () => null,
   SectionList: ({ sections, renderItem, renderSectionHeader, ListEmptyComponent }: any) => {
-    if (sections.every((section: any) => section.data.length === 0)) return ListEmptyComponent;
+    // As the real one, for which a section without anything in it is something.
+    if (sections.length === 0) return ListEmptyComponent;
     return sections.map((section: any) => (
       <section key={section.title}>
         {renderSectionHeader({ section })}
@@ -257,6 +258,8 @@ it("reads no text to show the books", async () => {
 it("keeps the switch on an iPhone that has no articles", async () => {
   h.os = "ios";
   render(library());
+  // Nobody knows yet whether there are books.
+  expect(screen.queryByText(/No books yet/)).toBeNull();
   fireEvent.click(await screen.findByText("Articles"));
   expect(screen.getByText(/No articles yet/)).toBeTruthy();
 });
