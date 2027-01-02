@@ -12,15 +12,13 @@ const h = vi.hoisted(() => ({
   onLookUp: null as null | (() => void | Promise<void>),
   /** What the server notes, in the database of the counters. */
   notes: null as null | Database.Database,
-  /** What is asked of it, if it does not answer. */
-  notesTrouble: null as null | "refuses" | "hangs" | "is slow",
+  /** Whether it is out of reach. */
+  notesRefuse: false,
 }));
 vi.mock("@libsql/client/web", () => ({
   createClient: () => {
     const run = async (work: () => unknown) => {
-      if (h.notesTrouble === "hangs") return new Promise(() => {});
-      if (h.notesTrouble === "refuses") throw new Error("no connection");
-      if (h.notesTrouble === "is slow") await new Promise((resolve) => setTimeout(resolve, 60));
+      if (h.notesRefuse) throw new Error("no connection");
       return work();
     };
     return {
@@ -50,12 +48,14 @@ import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 import { resetQuotaState } from "@/api/_shared/rate-limit";
 import { app } from "./app";
 
-/** The size limit of each. */
-const databases = new Map<string, string | undefined>();
+/** The names of all there are. */
+const databases = new Set<string>();
 /** What was asked of the host, in order. */
 const asked: string[] = [];
 /** Of each database this month. */
 let rowsRead = 0;
+/** In each database now. */
+let stored = 0;
 let usageField = "usage";
 /** What becomes of a request for a deletion on its way. */
 let hostTrouble: (() => Promise<void>) | null = null;
@@ -100,20 +100,22 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   if (url.pathname.endsWith("/usage")) {
     await usageTrouble;
     if (!databases.has(name)) return new Response("not found", { status: 404 });
-    if (!usageField) return Response.json({ database: { other: { rows_read: rowsRead } } });
+    const used = { rows_read: rowsRead, storage_bytes: stored };
+    if (!usageField) return Response.json({ database: { other: used } });
     // If they are not the same, the larger one counts.
-    const usage = { usage: { rows_read: 0 }, [usageField]: { rows_read: rowsRead } };
+    const usage = { usage: { rows_read: 0, storage_bytes: 0 }, [usageField]: used };
     return Response.json({ database: usage });
   }
   if (method === "GET")
     return Response.json({
-      databases: [...databases.keys()].map((Name) => ({ Name, DbId: `id of ${Name}` })),
+      databases: [...databases].map((Name) => ({ Name, DbId: `id of ${Name}` })),
     });
   if (!name) {
-    const wanted = JSON.parse(body!) as { name: string; group: string; size_limit?: string };
-    expect(wanted.group).toBe("group");
+    const wanted = JSON.parse(body!) as { name: string; group: string };
+    expect(wanted).toEqual({ name: wanted.name, group: "group" });
+
     if (databases.has(wanted.name)) return new Response("exists", { status: 409 });
-    databases.set(wanted.name, wanted.size_limit);
+    databases.add(wanted.name);
     await making;
     return Response.json({ database: { Name: wanted.name } });
   }
@@ -123,11 +125,6 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   if (method === "DELETE") {
     databases.delete(name);
     return Response.json({ database: name });
-  }
-  if (method === "PATCH") {
-    expect(url.pathname).toMatch(/\/configuration$/);
-    databases.set(name, (JSON.parse(body!) as { size_limit: string }).size_limit);
-    return Response.json({ size_limit: "500000000" });
   }
   expect(url.search).toBe("?expiration=1d&authorization=full-access");
   return Response.json({ jwt: `token for ${name}` });
@@ -149,10 +146,10 @@ beforeEach(() => {
   planStatus = 500;
   planTrouble = null;
   trouble = making = usageTrouble = hostTrouble = null;
-  rowsRead = 0;
+  rowsRead = stored = 0;
   usageField = "usage";
   h.notes = new Database(":memory:");
-  h.notesTrouble = null;
+  h.notesRefuse = false;
   resetQuotaState();
   log = [];
   for (const level of ["log", "warn", "error"] as const)
@@ -173,8 +170,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const noted = () => h.notes!.prepare("SELECT name FROM database_size_limits").pluck().all();
-
 const access = (user: string) =>
   app.request("/api/turso-token", {
     method: "POST",
@@ -184,7 +179,7 @@ const access = (user: string) =>
 describe("asking for access", () => {
   it("tells which database it is for, by a name that the host takes", async () => {
     const { jwt, url } = await (await access("ann")).json();
-    const [name] = databases.keys();
+    const [name] = databases;
     // SHA-256 of "ann", by another tool.
     expect(name).toBe("user-49915e0d7d4b402e3017d010bc1c0e83");
     expect(name).toMatch(/^[a-z0-9-]{1,53}$/);
@@ -219,7 +214,7 @@ describe("asking for access", () => {
     expect(databases.size).toBe(1);
   });
 
-  it("asks for the token and the rows read, and nothing else, once there is a database", async () => {
+  it("asks for the token and the usage, and nothing else, once there is a database", async () => {
     await access("ann");
     asked.length = 0;
     h.onLookUp = () => expect.unreachable();
@@ -284,6 +279,20 @@ describe("asking for access", () => {
     expect(databases.size).toBe(0);
   });
 
+  it("leaves it to the sign-in service's news if it cannot be deleted then, and we hear of it", async () => {
+    let lookUps = 0;
+    h.onLookUp = () => {
+      if (++lookUps === 2) h.users.delete("ann");
+    };
+    trouble = { request: /^DELETE/, status: 500 };
+    // On a day of its own, as it is told once a day.
+    const now = vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2099-01-01");
+    expect((await access("ann")).status).toBe(503);
+    now.mockRestore();
+    expect(databases.size).toBe(1);
+    expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/still has data/)]);
+  });
+
   it("makes none while nobody can say whether there is such an account", async () => {
     h.onLookUp = () => {
       throw Object.assign(new Error("busy"), { status: 429 });
@@ -328,7 +337,7 @@ describe("asking for access", () => {
     /** So many others, and then one for ann. */
     const makeAfter = async (others: number) => {
       databases.clear();
-      for (let i = 0; i < others; i++) databases.set(`other-${i}`, undefined);
+      for (let i = 0; i < others; i++) databases.add(`other-${i}`);
       expect((await access("ann")).status).toBe(200);
     };
 
@@ -433,95 +442,65 @@ describe("the rows that were read of a database this month", () => {
   });
 });
 
-describe("the size limit of a database", () => {
-  const LIMIT = "200mb";
-  const told = () => asked.filter((request) => request.startsWith("PATCH"));
-  /** As another process of the server, which knows only what is noted. */
-  const restart = async () => {
+describe("what a database holds", () => {
+  beforeEach(async () => void (await access("ann")));
+  /** By another process of the server, which told us nothing yet today. */
+  const ask = async () => {
     vi.resetModules();
     const { app: another } = await import("./app");
-    return (user: string) =>
-      another.request("/api/turso-token", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${user}` },
-      });
+    const headers = { Authorization: "Bearer ann" };
+    return another.request("/api/turso-token", { method: "POST", headers });
   };
+  const told = () => events.map(({ message }) => message);
 
-  it("is there from the beginning, and the host is not told again", async () => {
-    await access("ann");
-    await access("ann");
-    expect([...databases.values()]).toEqual([LIMIT]);
-    asked.length = 0;
-    expect((await (await restart())("ann")).status).toBe(200);
-    expect(asked.filter((request) => !/(tokens|usage)$/.test(request))).toEqual([]);
-  });
-
-  it("comes to a database that was there before, once", async () => {
-    await access("ann");
-    const [name] = databases.keys();
-    databases.set(name, undefined);
-    h.notes!.exec("DELETE FROM database_size_limits");
-    asked.length = 0;
-    const ask = await restart();
-    for (let i = 0; i < 3; i++) expect((await ask("ann")).status).toBe(200);
-    expect(databases.get(name)).toBe(LIMIT);
-    expect(told()).toEqual([`PATCH /${name}/configuration`]);
-  });
-
-  it("comes again if it has another value now", async () => {
-    await access("ann");
-    h.notes!.exec("UPDATE database_size_limits SET size_limit = '1mb'");
-    asked.length = 0;
-    expect((await (await restart())("ann")).status).toBe(200);
-    expect(told()).toHaveLength(1);
-    const limits = h.notes!.prepare("SELECT size_limit FROM database_size_limits").pluck().all();
-    expect(limits).toEqual([LIMIT]);
-  });
-
-  it("does not stand in the way of a token if the host refuses it, and is tried again", async () => {
-    await access("ann");
-    h.notes!.exec("DELETE FROM database_size_limits");
-    const ask = await restart();
-    trouble = { request: /^PATCH/, status: 500 };
-    expect((await ask("ann")).status).toBe(200);
-    expect(log.join()).toContain("No size limit for user-");
-    trouble = null;
-    asked.length = 0;
-    expect((await ask("ann")).status).toBe(200);
-    expect(told()).toHaveLength(1);
-  });
-
-  it.each(["refuses", "hangs"] as const)(
-    "does not either if the notes' database %s",
-    async (how) => {
-      await access("ann");
-      const ask = await restart();
-      h.notesTrouble = how;
-      asked.length = 0;
-      const from = Date.now();
-      expect((await ask("ann")).status).toBe(200);
-      // That is how long the count of the requests waits.
-      expect(Date.now() - from).toBeLessThan(1_500);
-      expect(told()).toEqual([]);
-      if (how === "hangs") expect(log.join()).toMatch(/Not known in time whether user-/);
+  it.each(["usage", "total"])(
+    "ends its access above 200 MB, and we hear of it (%s)",
+    async (field) => {
+      usageField = field;
+      stored = 200_000_000;
+      expect((await ask()).status).toBe(200);
+      stored++;
+      events.length = 0;
+      const answer = await ask();
+      expect(answer.status).toBe(503);
+      expect(await answer.json()).toEqual({ error: SYNC_UNAVAILABLE, code: "sync_unavailable" });
+      expect(told()).toContainEqual("An account holds more than it may");
+      expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
+      stored = 100_000_000;
+      expect((await ask()).status).toBe(200);
     },
   );
 
-  it("comes also if the note takes longer to read than the host takes for a token", async () => {
-    await access("ann");
-    h.notes!.exec("DELETE FROM database_size_limits");
-    const ask = await restart();
-    h.notesTrouble = "is slow";
-    asked.length = 0;
-    expect((await ask("ann")).status).toBe(200);
-    expect(told()).toHaveLength(1);
+  it("is told to us once above half of that", async () => {
+    stored = 100_000_000;
+    expect((await access("ann")).status).toBe(200);
+    expect(told()).toEqual([]);
+    stored++;
+    for (const user of ["ann", "ann", "ben", "ben"]) expect((await access(user)).status).toBe(200);
+    expect(told()).toEqual(["An account holds over half of what it may"]);
+    expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
   });
 
-  it("is forgotten with the database", async () => {
-    await access("ann");
+  it("does not keep the account from being deleted", async () => {
+    stored = 1e9;
+    expect((await ask()).status).toBe(503);
     const { deleteDatabase } = await import("./lib/user-database");
     await deleteDatabase("ann");
-    expect(noted()).toEqual([]);
+    expect(databases.size).toBe(0);
+  });
+
+  it.each([
+    ["nothing", {}],
+    ["null", { storage_bytes: null }],
+    ["a word", { storage_bytes: "300000000" }],
+  ])("stands in nobody's way if the host says %s of it, and we hear of it", async (_, said) => {
+    vi.stubGlobal("fetch", async (address: string, init: { method: string; body?: string }) =>
+      /usage$/.test(address) && address.includes("/databases/")
+        ? Response.json({ database: { usage: { rows_read: 1, ...said } } })
+        : host(address, init),
+    );
+    expect((await ask()).status).toBe(200);
+    expect(told()).toEqual(["The host does not say how much is stored"]);
   });
 });
 
@@ -557,20 +536,20 @@ describe("what the sign-in service says", () => {
     h.users.delete("ann");
     expect([await deleted(), await deleted()]).toEqual([200, 200]);
     expect((await access("ann")).status).toBe(401);
-    expect([databases.size, noted()]).toEqual([0, []]);
+    expect(databases.size).toBe(0);
   });
 
   it("deletes it with the account, and nobody else's", async () => {
     await access("ann");
     await access("ben");
     h.users.delete("ann");
-    const [name] = databases.keys();
+    const [name] = databases;
     expect([await deleted(), await deleted()]).toEqual([200, 200]);
     expect(databases.size).toBe(1);
     // The name that the log has of its beginning, and once, as the second time there was none.
     for (const word of ["Created", "Deleted"])
       expect(log.filter((line) => line.includes(`${word} ${name}`))).toHaveLength(1);
-    expect((await (await access("ben")).json()).url).toContain([...databases.keys()][0]);
+    expect((await (await access("ben")).json()).url).toContain([...databases][0]);
     expect(asked.filter((request) => request === "POST ")).toHaveLength(2);
   });
 
@@ -590,7 +569,7 @@ describe("what the sign-in service says", () => {
       expect(await deleted()).toBe(200);
     };
     expect((await access("ann")).status).toBe(401);
-    expect([databases.size, noted()]).toEqual([0, []]);
+    expect(databases.size).toBe(0);
   });
 
   it("wants to hear it again if the host fails, and is done then", async () => {
@@ -609,38 +588,6 @@ describe("what the sign-in service says", () => {
     expect(databases.size).toBe(0);
   });
 
-  it.each(["refuses", "hangs"] as const)(
-    "wants to hear it again if the notes' database %s, and leaves no note then",
-    async (how) => {
-      await access("ann");
-      const [name] = databases.keys();
-      h.users.delete("ann");
-      h.notesTrouble = how;
-      expect(await deleted()).toBe(503);
-      expect(log.join()).toContain(`Could not forget the size limit of ${name}`);
-      h.notesTrouble = null;
-      expect(noted()).toEqual([name]);
-      expect(await deleted()).toBe(200);
-      expect([databases.size, noted()]).toEqual([0, []]);
-    },
-  );
-
-  it("leaves no note of an account that goes while its database is made", async () => {
-    await access("ben");
-    const [ben] = databases.keys();
-    let lookUps = 0;
-    h.onLookUp = () => {
-      if (++lookUps !== 2) return;
-      h.users.delete("ann");
-      h.notesTrouble = "refuses";
-    };
-    expect((await access("ann")).status).toBe(503);
-    h.notesTrouble = null;
-    expect(await deleted()).toBe(200);
-    expect((await access("ann")).status).toBe(401);
-    expect([[...databases.keys()], noted()]).toEqual([[ben], [ben]]);
-  });
-
   it("wants to hear it again if the host is out of reach", async () => {
     vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("fetch failed")));
     expect(await deleted()).toBe(503);
@@ -657,7 +604,6 @@ describe("what the sign-in service says", () => {
       () => (hostTrouble = () => Promise.reject(new TypeError("fetch failed"))),
     ],
     ["Turso took too long", () => (hostTrouble = () => new Promise(() => {}))],
-    ["The note of its size limit stays", () => (h.notesTrouble = "refuses")],
     ["Missing TURSO_API_TOKEN", () => vi.stubEnv("TURSO_API_TOKEN", "")],
   ])("tells us if a deletion fails, and why (%s)", async (why, begin) => {
     await access("ann");
@@ -702,7 +648,7 @@ describe("the usage of all databases together", () => {
   /** One database for each of these numbers of rows, and one that is gone since. */
   const use = (rows: number[], other: object = {}) => {
     const names = rows.map((_, i) => `user-${i}`);
-    for (const name of names) databases.set(name, "200mb");
+    for (const name of names) databases.add(name);
     const all = rows.reduce((a, b) => a + b, 0);
     const each = names.map((name, i) => ({ uuid: `id of ${name}`, usage: { rows_read: rows[i] } }));
     planUsage = { organization: { usage: { rows_read: all, ...other }, databases: each } };
@@ -776,7 +722,7 @@ describe("the usage of all databases together", () => {
 
   it("is looked at also when the host gives no access, and if the notes cannot be read", async () => {
     use([450e6]);
-    h.notesTrouble = "refuses";
+    h.notesRefuse = true;
     trouble = { request: /tokens$/, status: 500 };
     expect((await fromAnother()).status).toBe(503);
     expect(told()).toContainEqual(expect.stringContaining("over 90%"));
