@@ -67,7 +67,7 @@ import {
   timesSeenAsName,
   inHiragana,
 } from "./lookup-db";
-import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./furigana";
+import { isNameCutOnPage, isWordCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { readingOfHou } from "./hou-or-kata";
 import { readingInPlace } from "./reading-in-place";
 import { tapInOldForms } from "./lookup-old-forms";
@@ -2397,6 +2397,8 @@ async function lookupWordsOfSelection(
         if (await cutsNumber(expanded.slice(0, start), substr, lookupOnce)) continue;
         if (stopsInsideDigits(substr, expanded.slice(start + len))) continue;
         if (runsAcrossWords(expanded, start, start + len)) continue;
+        // 頭 of 頭|痛い is not 頭痛.
+        if (await isWordCutOnPage(substr, true, expanded.slice(start), dictDb)) continue;
         const split = await wordAndSuru(substr, lookupOnce);
         if (split) {
           if (exactSelection.length > 0) return;
@@ -3517,6 +3519,12 @@ async function longestFromTap(
     // 事實 in その事實 is listed as 事実.
     const spellings = (word: string) => [word, wordInNewForms(word) ?? word];
     const found = await lookupCuttable([...new Set(words.flatMap(spellings))]);
+    // 朝食 is no word in 朝|食べに行く.
+    for (const word of found.keys()) {
+      const at = line.lastIndexOf(word, end - 1);
+      if (at >= 0 && (await isWordCutOnPage(word, true, line.slice(at), dictDb)))
+        found.delete(word);
+    }
     const isWord = (word: string) =>
       spellings(word).some((spelling) =>
         found.get(spelling)?.some((entry) => entry.common || isTooMuch),
@@ -3792,8 +3800,12 @@ async function longestFromTap(
             (await cutsWordHere(start, start + len)) ||
             (await isNounAndNo(start, start + len)) ||
             (candidate.reasons.length === 0 &&
-              !entries.some((entry) => isCommonWordFor(entry, substr)) &&
-              (await isRareWordCutOnPage(substr, text.slice(start), dictDb)));
+              (await isWordCutOnPage(
+                substr,
+                entries.some((entry) => isCommonWordFor(entry, substr)),
+                text.slice(start),
+                dictDb,
+              )));
           if (isCut) {
             // 支出|とった, where とった is no particle.
             if (candidate.reasons[0] === TE_ORU_REASON) break;
