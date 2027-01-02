@@ -1,8 +1,8 @@
 import { webAddress } from "../web-address";
 import type { SharedArticle } from "./article-link";
 
-/** An address, with what may be the title of its page in the line before it. Japanese marks end it. */
-const ADDRESS = /^(?:[^\n]{0,150}\s)?(https?:\/\/[^\s、。，．！？「」『』（）]+)$/i;
+/** An address at the end, after no more than the title of its page may have. Japanese marks end it. */
+const ADDRESS = /^[^]{0,150}?(https?:\/\/[^\s、。，．！？「」『』（）【】]+)$/i;
 
 /** As it is to be asked for, or null if it is none of the web. iOS loads nothing by plain http. */
 function addressOf(text: string | undefined): string | null {

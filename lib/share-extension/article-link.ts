@@ -13,13 +13,17 @@ export interface SharedArticle {
 // Longer than this may not fit in a link.
 const MAX_CONTENT = 200_000;
 
+/** Not between the halves of a character. */
+const shorten = (text = "") => text.slice(0, MAX_CONTENT).replace(/[\ud800-\udbff]$/, "");
+
 /** The link that hands an article to the app, where `app/import-article.tsx` stores it. */
 export function articleLink({ content = "", ...article }: SharedArticle): string {
+  const { other } = article;
   const json = JSON.stringify({
     ...article,
-    // Not between the halves of a character.
-    content: content.slice(0, MAX_CONTENT).replace(/[\ud800-\udbff]$/, ""),
-    cut: content.length > MAX_CONTENT,
+    other: other && { ...other, text: shorten(other.text) },
+    content: shorten(content),
+    cut: Math.max(content.length, other?.text?.length ?? 0) > MAX_CONTENT,
   });
   // expo-router decodes a link four times on its way to a screen, and in between
   // reads it as a query again. So nothing in it may look encoded, or be & = + or #.

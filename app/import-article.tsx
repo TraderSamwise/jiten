@@ -30,8 +30,8 @@ interface Offer {
 /** Another article shared while this screen is open only changes its parameters. */
 export default function ImportArticleScreen() {
   const params = useTextParams<LinkParams>();
-  const reading = useRef<string | null>(null);
-  return <ImportArticle key={JSON.stringify(params)} params={params} reading={reading} />;
+  const waiting = useRef<Waiting | null>(null);
+  return <ImportArticle key={JSON.stringify(params)} params={params} waiting={waiting} />;
 }
 
 /** The app's own share button leaves the article in a file, which only that can do. Any other link has it. */
@@ -57,7 +57,7 @@ function sortOut(article: SharedArticle | null, isFile: boolean): Arrived {
   if (article.content?.trim()) return { article };
   const rest = withoutPage(article.other ?? {});
   if (!rest) return { reason: article.url ? "empty" : "nothing" };
-  if ("article" in rest) return { article: rest.article, isText: true };
+  if ("article" in rest) return { article: { ...rest.article, cut: article.cut }, isText: true };
   return isFile ? { address: rest.address } : { reason: "unread" };
 }
 
@@ -74,13 +74,18 @@ const REASONS = {
 /** The library opens much sooner, unless it is upgraded or does not open at all. */
 const LATE_MS = 10_000;
 
-interface ImportArticleProps {
-  params: LinkParams;
-  /** The page that is being read at the moment, for the article that takes its place. */
-  reading: React.RefObject<string | null>;
+/** What the share button brought and is not stored yet, for the article that takes its place. */
+interface Waiting {
+  name: string;
+  address?: string;
 }
 
-function ImportArticle({ params, reading }: ImportArticleProps) {
+interface ImportArticleProps {
+  params: LinkParams;
+  waiting: React.RefObject<Waiting | null>;
+}
+
+function ImportArticle({ params, waiting }: ImportArticleProps) {
   const router = useRouter();
   const navigation = useNavigation();
   const userDb = useUserDb();
@@ -105,18 +110,20 @@ function ImportArticle({ params, reading }: ImportArticleProps) {
   const [arrived, setArrived] = useState<Arrived | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   useEffect(() => {
-    if (reading.current) {
-      const site = plainSiteOf(reading.current);
-      alert("Page not saved", `${site} was still being read. Please share it again.`);
-      reading.current = null;
-    }
     readArticle(params)
       .then((article) => sortOut(article, !!params.file))
       .then(
         (found) => {
-          if (!found.address) return setArrived(found);
-          reading.current = found.address;
-          setAddress(found.address);
+          const { address, article } = found;
+          const lost = waiting.current;
+          // Not if the same page was only shared once more.
+          if (lost && (!address || lost.address !== address))
+            alert("Not saved", `${lost.name} was not saved yet. Please share it again.`);
+          const name = address ? plainSiteOf(address) : `"${article?.title || "Your article"}"`;
+          waiting.current =
+            params.file && (address || article) ? { name: name ?? "", address } : null;
+          if (address) setAddress(address);
+          else setArrived(found);
         },
         (err) => {
           console.warn("[import-article] Could not read the article:", err);
@@ -126,7 +133,6 @@ function ImportArticle({ params, reading }: ImportArticleProps) {
   }, []);
 
   async function takePage(article: SharedArticle) {
-    reading.current = null;
     if (!article.content?.trim()) return setArrived({ reason: "unread" });
     try {
       const { keepArticle } = await import("@/lib/share-extension/article-file");
@@ -140,6 +146,7 @@ function ImportArticle({ params, reading }: ImportArticleProps) {
   useEffect(() => {
     if (!userDb || !arrived || imported.current) return;
     imported.current = true;
+    waiting.current = null;
 
     const refuse = (title: string, reason: string) => {
       alert(title, reason);
@@ -232,10 +239,7 @@ function ImportArticle({ params, reading }: ImportArticleProps) {
         <PageReader
           address={address}
           onRead={takePage}
-          onFail={() => {
-            reading.current = null;
-            setArrived({ reason: "unread" });
-          }}
+          onFail={() => setArrived({ reason: "unread" })}
         />
       )}
       {isLate && !userDb && (
