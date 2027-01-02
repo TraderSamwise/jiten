@@ -113,7 +113,7 @@ describe("how to delete an account", () => {
     for (const said of [
       "Once the account is gone, our server also deletes the cloud database itself. The counts of requests go within days. Our services delete their logs, error reports and backups after some time.",
       "our settings, except the permission for AI, and the files you exported",
-      "on your other devices, until you remove the app or clear the data of the website there.",
+      "on your other devices, until you remove the app or clear the data of the website there",
     ])
       for (const page of [text, policy]) expect(page).toContain(said);
   });
