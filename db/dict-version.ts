@@ -11,10 +11,13 @@
  *   client-side SQL migrations (ADD COLUMN, small data updates).
  *   Client migrations bridge the gap from DICT_BASE_VERSION to DICT_VERSION.
  *
+ *   Until it has the new one, a phone goes on with the dictionary that it has, if that is older.
+ *   So what reads something new must do without it.
+ *
  * Invariant: DICT_VERSION >= DICT_BASE_VERSION
  *
  * Used by:
- *   - db/dict-download.ts       (compares DICT_BASE_VERSION against manifest)
+ *   - db/provider.tsx            (says that an older dictionary needs an update)
  *   - db/dict-client-migrations  (applies migrations from base → DICT_VERSION)
  *   - scripts/build-dictionary.ts (gives new audio a version above it)
  *   - scripts/publish-dict.mjs   (refuses a dictionary below the base version)
