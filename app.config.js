@@ -7,6 +7,7 @@ const { APP_VERSION } = require("./lib/version.ts");
  */
 const LINKED_DATA = [
   "EmailAddress",
+  "Name", // From Google, once sign-in with it is switched on.
   "UserID",
   "CoarseLocation", // The city of a sign-in, which Clerk works out from the internet address.
   "OtherUserContent", // Lists, notes, saved books and articles, and what the AI is asked.
@@ -93,6 +94,7 @@ module.exports = {
     plugins: [
       "expo-router",
       "expo-updates",
+      "expo-apple-authentication",
       "./plugins/with-pod-deployment-target",
       "./plugins/with-ios-scene-life-cycle",
       [
@@ -122,6 +124,7 @@ module.exports = {
         {
           preprocessingFile: "./lib/share-extension/preprocessing.js",
           excludedPackages: [
+            "expo-apple-authentication",
             "expo-dev-client",
             "expo-splash-screen",
             "expo-updates",

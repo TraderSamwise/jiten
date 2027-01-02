@@ -1117,7 +1117,7 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 **The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data. What deleting an account removes stands in `delete-account.html` too.
 
-The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, such as a name from another sign-in service, a build has to go out that declares it. Error reports are declared from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
+The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, a build has to go out that declares it. The name from Google is declared from build 28 on, and error reports from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
 
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
@@ -1147,11 +1147,32 @@ Both lie in an `AuthPage` (`components/auth/AuthPage.tsx`), which keeps the form
 
 **What a start waits for** (`AppShell` in `app/_layout.tsx`): the fonts and the stored flags, which are on the device, before anything is drawn. Then the dictionary, whose first screen offers the download, and beside it Clerk, for 5 seconds at most once the dictionary is open: if they began earlier, somebody who is signed in could see the pages without the account for a moment. The dictionary is no account's. The user's database, the sync, the questions about the account and every page come only once both are there, since they need to know whose they are. Until then it says "Opening Jiten...".
 
+#### Apple and Google
+
+Both pages have a button for each provider in `offeredProviders()` (`lib/provider-sign-in.ts`), above the form. A first sign-in makes the account, so it has the same `user.created` webhook, the same wait for the new database and the same question about local data as a sign-up: all of them go by the user id.
+
+| Variable                     | `1` shows the button for |
+| ---------------------------- | ------------------------ |
+| `EXPO_PUBLIC_APPLE_SIGN_IN`  | Apple                    |
+| `EXPO_PUBLIC_GOOGLE_SIGN_IN` | Google                   |
+
+They are read when the JavaScript is bundled: from `.env.production` for the app, and from the Vercel project for the website. Metro keeps files it has bundled with the old value, so the first update after a change is `yarn update --clear-cache`. No client ID is in the app, as Clerk holds them.
+
+- **On an iPhone**, Apple's sheet gives a token, which Clerk takes. Google has the browser sheet of the system, which comes back to `jiten://sso-callback`: Clerk has no native Google sign-in before `@clerk/expo` 3. Clerk refuses that address unless it is on its list for mobile redirects.
+- **On the website** the page is left for the provider's, and `app/sso-callback.tsx` goes on from there.
+- **On Android** there is no button.
+- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it. `test/build-without-apple.test.ts` and `test/provider-sign-in.test.tsx` keep it so. Such a package may only be loaded where it is used, with `import()`.
+- **Not Clerk's own hooks** (`useSignInWithApple()`, `useSSO()`): they give the same answer when the user cancels and when there is no connection, and ask Apple for a name that nobody needs.
+- **The same address as an existing account:** Clerk signs in to that account if both have confirmed the address. With an address that Apple hides it is another account.
+- **An account without a password** is deleted like any other. The rule about the last sign-in goes by the session's age, whatever it was opened with.
+
+#### A forgotten password
+
 "Forgot password?" on the sign-in page (`components/auth/ResetPassword.tsx`) has Clerk send a code by email, checks it, sets a new password and signs in; if Clerk wants a second code after that, the page goes on as after a password. An address without an account, or whose account has no password, is not told apart by the page: it says that a code was sent if there is such an account, and takes every code for a wrong one.
 
 On a phone, or in a browser that is offline, a request of Clerk's sign-in or sign-up that does not get through ends without an error and changes nothing. So both pages look whether there was an answer (`answered()` in `lib/clerk-errors.ts`), which also has the sentences for Clerk's error codes. `test/clerk-server.ts` runs the real clerk-js over a server that is made up, to test such things.
 
-On the website Clerk checks that whoever signs up is no bot. The sign-up page has an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
+On the website Clerk checks that whoever signs up is no bot. The sign-up page and `/sso-callback`, where a first sign-in with Apple or Google makes the account, have an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
@@ -2410,6 +2431,18 @@ its Expo runtime fingerprint. `bump-ota` enforces this: it aborts if the Expo
 runtime version changed since the last native build, because an OTA can only target
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
+
+#### Updates for two builds
+
+After a build with native changes, phones that still have the one before go on getting updates, from a branch of their own. Both are published to the same channel: a phone only takes an update whose `runtimeVersion`, such as `1.0.0-27`, is that of its build.
+
+- **The newest build** gets its updates from `master`, as always.
+- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `ios/` and `lib/version.ts` stay as they are there. `patches/` comes from `master`, as a patch of JavaScript has to go out; only a change to a native file in it stays behind. The branch counts its updates by itself, and is never merged back. For each update:
+  1. `git merge --no-ff --no-commit master`. Without these, the first merge only moves the branch to `master`, and it becomes the newer build. Git takes `master`'s native files without a conflict, so give those listed above the content they have in `HEAD`, without the files that are new in `plugins/`, and `git add` them. Commit once `git diff --cached -- app.config.js eas.json plugins ios lib/version.ts` shows nothing. A test that reads them has to fit them: on the branch of build 27, `test/public-pages.test.tsx` goes without `Name`, which only build 28 declares to Apple.
+  2. `yarn install && yarn check:ota-native-deps`, then push and wait for CI, which runs for `ota/` branches too.
+  3. `yarn version:bump-ota && yarn update`. Back on `master`, run `yarn install` again.
+- **`yarn check:ota-native-deps`** compares with the build that `lib/version.ts` names, so it says on that branch what is still of the newer one. A native package that came since may only be there if the app asks whether the build has it before it loads it, and tests hold that: `ASKED_FOR_FIRST` in the script names it and them.
+- **The dictionary** and the server are the same for both, so neither may ask for the newer build.
 
 `bump-ota` sees only the runtime version, which is the build number. What tells native changes
 is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout
