@@ -56,3 +56,36 @@ jobs:
       # The bundles that the website and the phones get, which the tests do not load.
       - name: Load the real bundles
         run: yarn check:bundle-start
+
+  # The tests that read the dictionary, which the others pass over without it.
+  dictionary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      # 238 MB. If they cannot be had, that is no fault of the change that is tested.
+      - name: Get the published dictionary
+        id: published
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release download v1 --repo TraderSamwise/jiten-data --dir assets
+          --pattern dictionary.db --pattern dictionary-extended.db
+
+      - name: Say that nothing was tested
+        if: steps.published.outcome != 'success'
+        run: echo "::warning::The dictionary could not be downloaded, so its tests did not run."
+
+      - name: Test
+        if: steps.published.outcome == 'success'
+        run: yarn test:dictionary

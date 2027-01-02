@@ -37,6 +37,7 @@
     "check:jmdict": "tsx scripts/check-jmdict-release.ts",
     "check:dict": "./scripts/check-dict-version.sh",
     "test": "yarn build:webviews && node scripts/captest.mjs vitest run",
+    "test:dictionary": "vitest run $(git grep -lE 'dictionary-db\"|dictionary(-extended)?\\.db' -- '*.test.ts' '*.test.tsx')",
     "test:coverage": "yarn build:webviews && node scripts/captest.mjs vitest run --coverage",
     "test:watch": "node scripts/captest.mjs vitest",
     "typecheck": "tsc --noEmit",
