@@ -31,7 +31,7 @@ const PAGES = [
 ];
 
 const ENTRY = `
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
 import { Stack, usePathname } from "expo-router";
@@ -40,6 +40,7 @@ import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { LeaveAuthScreen } from "@/components/LeaveAuthScreen";
+import { isDatabaseElsewhere, subscribeToHandOver } from "@/db/web-lock";
 import { useAuth } from "@/lib/auth";
 import * as Start from "@/app/index";
 import * as SignUp from "@/app/sign-up";
@@ -82,10 +83,22 @@ function Root() {
   window.mountHistoryAgain = () => setMount(mount + 1);
   // As the app does, which builds its pages anew for another account.
   const { userId } = useAuth();
+  // Nor has it any while another window has the databases.
+  const isElsewhere = useSyncExternalStore(subscribeToHandOver, isDatabaseElsewhere);
   return hasFonts && (
     <>
       <BrowserHistory key={mount} />
-      <React.Fragment key={userId}><Stack /><LeaveAuthScreen /></React.Fragment>
+      {!isElsewhere && (
+        <React.Fragment key={userId}>
+          {/* In the order of the app, whose first is where the pages begin again. */}
+          <Stack>
+            {["index", "(tabs)", "sign-in", "sign-up"].map((name) => (
+              <Stack.Screen key={name} name={name} />
+            ))}
+          </Stack>
+          <LeaveAuthScreen />
+        </React.Fragment>
+      )}
     </>
   );
 }
@@ -202,7 +215,21 @@ export const bundleWeb = (entry: string, stubs: Record<string, string>): Promise
   }).then((result) => new Script(result.outputFiles[0].text));
 
 let bundled: Promise<Script> | null = null;
-const bundle = () => (bundled ??= bundleWeb(ENTRY, STUBS));
+/** The databases are here until `setElsewhere()`. */
+const OTHER_WINDOW = {
+  "@/db/web-lock": `
+    const listeners = new Set();
+    let elsewhere = false;
+    window.setElsewhere = (is) => { elsewhere = is; listeners.forEach((tell) => tell()); };
+    export const isDatabaseElsewhere = () => elsewhere;
+    export const subscribeToHandOver = (tell) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    };
+    // A tab that is opened behind another window hands them over before it has pages.
+    if (window.isBehind) queueMicrotask(() => window.setElsewhere(true));`,
+};
+const bundle = () => (bundled ??= bundleWeb(ENTRY, { ...STUBS, ...OTHER_WINDOW }));
 
 /**
  * Chrome calls the `popstate` listeners of `window` in the order they were added, whatever
@@ -223,7 +250,7 @@ export class WebApp {
   /**
    * After `before`, another page that was open in the same browser tab. With `reloaded`, the
    * app's entries up to `address` when it was reloaded there. With `flags`, those of the account:
-   * by default every tab is there.
+   * by default every tab is there. With `isBehind`, another window has the databases.
    */
   static async open(
     address: string,
@@ -231,6 +258,7 @@ export class WebApp {
     reloaded?: string[],
     flags: Flag[] = ["rtk"],
     hadOwner = false,
+    isBehind = false,
   ): Promise<WebApp> {
     const script = await bundle();
     const virtualConsole = new VirtualConsole();
@@ -249,7 +277,7 @@ export class WebApp {
       reloaded?.forEach((each, at) => history.pushState({ id: `${at}`, load: 0, at }, "", each));
     }
     callInChromesOrder(dom.window as unknown as Window);
-    Object.assign(dom.window, { flags, hadOwner });
+    Object.assign(dom.window, { flags, hadOwner, isBehind });
     script.runInContext(dom.getInternalVMContext());
     const app = new WebApp(dom);
     for (let i = 0; i < 8 && app.visible("main").length === 0; i++) await app.settle();
@@ -361,6 +389,17 @@ export class WebApp {
   async signIn() {
     (this.dom.window as any).signIn("ann");
     await this.settle();
+  }
+
+  async setElsewhere(isElsewhere: boolean) {
+    (this.dom.window as any).setElsewhere(isElsewhere);
+    await this.settle();
+  }
+
+  /** Another window takes the databases, and then this one takes them back. */
+  async leaveToAnotherWindow() {
+    await this.setElsewhere(true);
+    await this.setElsewhere(false);
   }
 
   async mountHistoryAgain() {

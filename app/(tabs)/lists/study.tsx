@@ -40,6 +40,7 @@ import {
   backLineHeight,
   linesOfMeaning,
   accentOf,
+  fitWord,
   getFaceText,
   sidesOfWord,
   typedSidesOfWord,
@@ -174,6 +175,12 @@ const SEQUENTIAL_BATCH = 10;
 
 const CARD_PEEK = 24;
 const CARD_GAP = 16;
+/** Of the card in view, whose neighbours show at the edges of the page. */
+const cardWidthIn = (pageWidth: number) => pageWidth - 2 * (16 + CARD_PEEK + CARD_GAP);
+/** Beside a word as wide as its card. */
+const WORD_MARGIN = 12;
+/** Of the number of a pitch accent, in characters of its word. */
+const PITCH_TYPE_WIDTH = 1.5;
 const SWIPE_THRESHOLD = 50;
 const SWIPE_VELOCITY = 500;
 const SLIDE_DURATION = 250;
@@ -519,10 +526,13 @@ const MAX_ENGLISH_FONT_SIZE = 18;
 /** Less where the window or the keyboard leaves less. */
 const CARD_HEIGHT = 400;
 const MAX_KEYWORD_FONT_SIZE = 34;
-function scaledFontStyle(
-  count: number,
-  face: CardFace,
-): { fontSize: number; lineHeight: number; textAlign: "center" } {
+interface FaceStyle {
+  fontSize: number;
+  lineHeight: number;
+  textAlign: "center";
+}
+
+function scaledFontStyle(count: number, face: CardFace): FaceStyle {
   const scale = 1 / (1 + (count - 1) * 0.5);
   const typeFactor =
     face === "english" || face === "keyword"
@@ -536,13 +546,15 @@ function scaledFontStyle(
   if (face === "english") size = Math.min(size, MAX_ENGLISH_FONT_SIZE);
   if (face === "keyword") size = Math.min(size, MAX_KEYWORD_FONT_SIZE);
   if (face === "mnemonic") size = Math.min(size, 18);
-  return {
-    fontSize: size,
-    lineHeight: Math.round(size * 1.3),
-    textAlign: "center" as const,
-    ...japaneseFontStyle(size),
-  };
+  return faceStyle(size);
 }
+
+const faceStyle = (fontSize: number): FaceStyle => ({
+  fontSize,
+  lineHeight: Math.round(fontSize * 1.3),
+  textAlign: "center",
+  ...japaneseFontStyle(fontSize),
+});
 
 // --- Self-contained card view: owns flip animation, stats, content rendering ---
 interface StudyCardViewProps {
@@ -739,10 +751,12 @@ const StudyCardView = React.memo(
     const stats = getCardStats(item.srsCard, flashcardMode);
     const checkCount = getCheckCount(item.srsCard, flashcardMode);
 
+    const wordWidth = cardWidthIn(screenWidth) - 2 * WORD_MARGIN;
+
     // Render kana face with pitch accent visualization when available
     function renderFaceContent(
       face: CardFace,
-      style: { fontSize: number; lineHeight: number; textAlign: "center" },
+      style: FaceStyle,
       opts?: { numberOfLines?: number; adjustsFontSizeToFit?: boolean; minimumFontScale?: number },
     ) {
       if (face === "mnemonic") {
@@ -773,8 +787,12 @@ const StudyCardView = React.memo(
         // Cap font size so all morae fit: card text area ≈ 45% of screen width
         const availableWidth = screenWidth * 0.45;
         const maxFontForFit = Math.floor(availableWidth / moraCount);
+        // A mora such as きゅ is two characters wide, and [0] can stand behind them, smaller.
+        const characters = [...accent.reading].length + PITCH_TYPE_WIDTH;
+        // Each is a text of its own, which no phone shrinks when its text is set to be large.
+        const widest = Math.floor(wordWidth / fontScale / characters);
         const MAX_PITCH_KANA = 36;
-        const fontSize = Math.min(style.fontSize, maxFontForFit, MAX_PITCH_KANA);
+        const fontSize = Math.min(style.fontSize, maxFontForFit, widest, MAX_PITCH_KANA);
         const lineHeight = Math.round(fontSize * 1.3);
         return (
           <PitchAccent
@@ -789,11 +807,15 @@ const StudyCardView = React.memo(
         );
       }
 
+      // The back has small words, and wraps them.
+      const isWord = opts?.adjustsFontSizeToFit === true;
+      const fit = isWord ? fitWord(text, style.fontSize, wordWidth) : null;
       return (
         <Text
-          style={style}
+          style={fit && fit.size < style.fontSize ? faceStyle(fit.size) : style}
           className="text-foreground"
-          numberOfLines={opts?.numberOfLines}
+          // One more, as no line may begin with a ー or a ョ, which goes there with the one before.
+          numberOfLines={fit && fit.lines > 1 ? fit.lines + 1 : opts?.numberOfLines}
           adjustsFontSizeToFit={opts?.adjustsFontSizeToFit}
           minimumFontScale={opts?.minimumFontScale}
         >
@@ -3486,8 +3508,7 @@ function StudyScreen() {
   }
 
   // --- Carousel measurements ---
-  const containerWidth = clampedWidth - 32; // px-4 = 16px each side
-  const cardWidth = containerWidth - 2 * CARD_PEEK - 2 * CARD_GAP;
+  const cardWidth = cardWidthIn(clampedWidth);
   const slideDistance = cardWidth + CARD_GAP;
   const slideConfig = { duration: SLIDE_DURATION, easing: Easing.out(Easing.ease) };
 
