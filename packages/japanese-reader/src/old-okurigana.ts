@@ -32,8 +32,8 @@ const OLD_KANA = new RegExp(
     `${kanjiExcept("会會歌問越超")}へ(?=[てたるばずぬなよろざ]|ま[しすせ]|られ|させ|つつ|そう)`,
     `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}問])は(?=[らりるれせずぬね]|しめ|っ[たて])`,
     `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}問戦通])は(?=な[いかくけ])`,
-    // 狂はんとす and 再び問はん.
-    `${kanjiExcept(NOUNS_BEFORE_WA)}は(?=ん)`,
+    // 狂はんとす and 再び問はん, but 二合|はん炊く and 支払|はんい.
+    `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}合])は(?=ん)`,
     // 思はう is 思おう. Only these, as お通は|うつつ and 武蔵は|うまい are more frequent than all others.
     "(?<=[思言云行買使貰食喰笑追])は(?=う)",
   ].join("|"),
@@ -57,7 +57,7 @@ export function inKanaOfToday(text: string): string | null {
 const ANOTHER_WORD = new RegExp(
   "^(?:" +
     [
-      "は(?:ず[っれ]|せ[っいめ]|れ[いっ]|れん[らが]|り[っんこゆ]|る[すい]|ぬる|ぬい[ぐだ]|ぬけ[るたなてだ]|ぬれ[るたて]|ね[むこるてだっ]|ら[くん]|ん(?:[ぶぱべぺ]|だん|た[いん]|てい|こ(?![とそ])))",
+      "は(?:ず[っれ]|せ[っいめ]|れ[いっ]|れん[らが]|り[っんこゆ]|る[すい]|ぬる|ぬい[ぐだ]|ぬけ[るたなてだ]|ぬれ[るたて]|ね[むこるてだっ]|ら[くん]|ん(?:[いぶぱべぺ]|ばい|にん|だん|たい|てい|こ(?![とそ])))",
       "ひ(?:と[りつびまめ]|ど[いくか]|ら[きくめ]|きず|さしぶ|さしく|さ[さび]|ざ(?!ら)|そ[かむ]|び[くいか]|る[むん]|[っゃゅょ])",
       "ふ(?:た[つり]|たた[びむ]|つう|え[るたてな]|る[えう]|か[くさふま]|り[むかがを]|[っゃゅょ])",
     ].join("|") +
@@ -94,6 +94,8 @@ export function isNoOlderForm(
   }
   const at = reason === OLD_SPELLING_REASON ? surface.search(OLD_KANA) : -1;
   if (at < 0) return false;
+  // んと欲す is a phrase of its own, as behind 知らん.
+  if (surface.endsWith("ん") && onPage.startsWith("と欲", surface.length)) return true;
   const fromKana = onPage.slice(at);
   if (ANOTHER_WORD.test(fromKana)) return true;
   const isOneKanji = /^(?!給)\p{Script=Han}$/u.test(surface.slice(0, at));
