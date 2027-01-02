@@ -55,9 +55,9 @@ export const EntrySummary = React.memo(function EntrySummary({
         style={isBookmarked ? BOOKMARK_HIGHLIGHT_STYLE : undefined}
       >
         <View className="flex-row items-baseline gap-2">
-          <Text className="text-lg font-bold text-foreground">{spelling.text}</Text>
+          <Text className="shrink text-lg font-bold text-foreground">{spelling.text}</Text>
           {spelling.beside && (
-            <Text className="text-sm text-muted-foreground">{spelling.beside}</Text>
+            <Text className="shrink text-sm text-muted-foreground">{spelling.beside}</Text>
           )}
           {primaryGloss && (
             <Text className="flex-1 text-sm text-foreground" numberOfLines={1}>
