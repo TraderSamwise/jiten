@@ -171,6 +171,7 @@ export default function RootLayout() {
                     name="sign-up"
                     options={{ headerShown: false, presentation: "modal" }}
                   />
+                  <Stack.Screen name="sso-callback" options={{ headerShown: false }} />
                   <Stack.Screen
                     name="import-article"
                     options={{ headerShown: false, animation: "none" }}

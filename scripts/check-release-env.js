@@ -163,6 +163,18 @@ for (const key of requiredReleaseEnvKeys) {
   }
 }
 
+const signInKeys = ["EXPO_PUBLIC_APPLE_SIGN_IN", "EXPO_PUBLIC_GOOGLE_SIGN_IN"];
+for (const key of signInKeys) {
+  const value = effectiveReleaseEnv[key];
+  if (value && value !== "1") errors.push(`${key} must be 1, or absent for no button`);
+}
+const [hasApple, hasGoogle] = signInKeys.map((key) => effectiveReleaseEnv[key] === "1");
+if (hasGoogle && !hasApple) {
+  errors.push(
+    "EXPO_PUBLIC_GOOGLE_SIGN_IN shows no button in the app without EXPO_PUBLIC_APPLE_SIGN_IN, as the App Store wants both",
+  );
+}
+
 for (const key of easPublicKeys) {
   if (releaseEnv[key] && releaseEnv[key] !== easEnv[key]) {
     errors.push(

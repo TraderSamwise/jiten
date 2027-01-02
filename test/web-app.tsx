@@ -151,6 +151,7 @@ export const STUBS: Record<string, string> = {
   "expo-constants": `
     export default { expoConfig: { extra: ${JSON.stringify(appConfig.expo.extra)} } };`,
   "@clerk/clerk-expo": `export const useSignUp = () => ({ isLoaded: true });`,
+  "@/components/auth/ProviderButtons": `export const ProviderButtons = () => null;`,
   "@/components/ui/button": `
     export const Button = ({ label, onPress }) => <button onClick={onPress}>{label}</button>;`,
   "@/components/ui/input": `

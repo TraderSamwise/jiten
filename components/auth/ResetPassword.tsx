@@ -19,8 +19,7 @@ import {
   SignInError,
   WRONG_CODE,
 } from "@/lib/clerk-errors";
-
-export type SignIn = NonNullable<ReturnType<typeof useSignIn>["signIn"]>;
+import { canLackPassword, offeredProviders, type SignIn } from "@/lib/provider-sign-in";
 
 /** What Clerk says of an address without an account, or of an account without a password. */
 const NOTHING_TO_RESET = [
@@ -28,6 +27,14 @@ const NOTHING_TO_RESET = [
   "strategy_for_user_invalid",
   "no_password_set",
 ];
+
+/** Where such accounts can be, as this page cannot tell whether this is one. */
+function withoutPassword(): string {
+  if (!canLackPassword()) return "";
+  return offeredProviders().length > 0
+    ? " An account made with Apple or Google has none: go back and sign in with that."
+    : " An account made with Apple or Google has none, and can only be opened on jiten.tokyo or in a version of Jiten with those buttons.";
+}
 
 interface ResetFactor {
   strategy: "reset_password_email_code";
@@ -136,7 +143,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
     return (
       <>
         <CodeSent sent={sent}>
-          {`If there is an account with a password for ${email.trim()}, we sent a ${sent > 1 ? "new " : ""}code to that address.`}
+          {`If there is an account with a password for ${email.trim()}, we sent a ${sent > 1 ? "new " : ""}code to that address.${withoutPassword()}`}
         </CodeSent>
         <CodeField value={code} onChangeText={setCode} onSubmitEditing={verifyCode} />
         <FormError error={error} />
