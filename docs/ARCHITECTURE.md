@@ -260,6 +260,11 @@ path. Two things it is not: `syncBookmarkHighlights` takes bare _surfaces_ and h
 every occurrence, so it cannot express a per-occurrence span; and there is no whole-book
 pass to hook, by design.
 
+**The marks for saved words** come from `analysePage()`, which looks up every stretch of the loaded
+text that could be a word. That takes a second or more on a phone, on the thread that also answers
+taps, so its loops await `givingWay()`, which lets those in between every 16 ms. One analysis runs at a
+time, and the next one keeps what it found: pages turned meanwhile would otherwise begin it anew.
+
 #### Key modules
 
 | File                                          | Purpose                                                                                                                      |
