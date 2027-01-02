@@ -80,6 +80,8 @@ describe("the rules", () => {
     ["本田", "", "の水野さん", false, true],
     ["大輔", "兵部", "は", false, false],
     ["大輔", "兵部", "殿が", false, false],
+    ["大輔", "陸軍", "の", false, false],
+    ["牧野", "村営", "の", COMMON, false],
   ])("%s behind '%s' and before %s", (word, before, behind, isCommon, is) => {
     expect(isPersonHere(word, before, behind, isCommon)).toBe(is);
   });
@@ -145,6 +147,10 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     ["京本支店に行く。", "[京本 "],
     ["大石油会社だ。", "[石油会社 せきゆがいしゃ]"],
     ["山下りをする。", "[下 くだ]り"],
+    ["八巻さんは明日来る。", "[八巻 やまき]"],
+    ["百代さんは笑った。", "[百代 ももよ]"],
+    ["一宮さんは笑った。", "[一宮 いちみや]"],
+    ["今本邦雄が来た。", "[今本 いまもと][邦雄 くにお]"],
     ["愛舞台は広い。", "[舞台 ぶたい]"],
     ["陽大臣が来た。", "[大臣 だいじん]"],
     ["単一光子の質量だ。", "[光子 こうし]"],
@@ -191,6 +197,8 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     ["本|田家の人。", "本田", "ほんだ"],
     ["真|理さんの家。", "真理", "まり"],
     ["清|一と行く。", "清一", "せいいち"],
+    ["八|巻さんは明日来る。", "八巻", "やまき"],
+    ["一|宮さんは笑った。", "一宮", "いちみや"],
     ["一|生君を守る。", "一生", "いっしょう"],
   ])("a tap in %s: %s %s", async (marked, matched, kana) => {
     const [first] = await autoLookupWithOffset(

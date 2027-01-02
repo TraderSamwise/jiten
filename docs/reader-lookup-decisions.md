@@ -4348,18 +4348,18 @@ of books and all of Tatoeba. A tap asks the same.
 | a usual reading that the counts do not know, 蓮太郎 was はすたろう |                 347 |          0 |
 | a person in the kanji of a word, 正子 and 本田 ほんでん            |                 472 |         27 |
 | the same before a title only, 大作君 たいさく                      |                 174 |          9 |
-| a name that ends inside a word, 本太\|平記                         |                 137 |          8 |
+| a name that ends inside a word, 本太\|平記                         |                 136 |          8 |
 
-These 1,130 places are in 66 works, and few names make up most of them: 蓮太郎 183, 竜之助 164, 修造 159, 大作君 142. Each was read, and four are worse.
+These 1,129 places are in 66 works, and few names make up most of them: 蓮太郎 183, 竜之助 164, 修造 159, 大作君 142. Each was read, and four are worse.
 
 **The usual reading** (`USUAL_READING`). It counts as seen often only to be first, so that 舞台 still cuts 愛舞 in 愛舞台. A reading that people were seen with always goes before one without a count, so what is left is the names that hardly anybody was seen with. Of 207 names of children that
 published lists of 2024 and 2025 print with a reading, 101 were read so, and 120 are now. 56 have a reading that the data does not have, 結翔 ゆいと and 咲茉 えま. Listed are names seen three times at most, and
 竜之助 of Daibosatsu Pass, たつのすけ.
 
 **A person over a word** (`PERSON_OVER_WORD`). 23 words are persons at every place in the texts, or the word is read so too, 大石 and 山下, but for 牧野 below. Five of them are in no text and rest on the counts: 郁子 むべ, 清美 せいび, 俊彦 しゅんげん, 勇夫 ゆうふ and 竜馬 りゅうめ.
-Five are the word at some places, 兵部大輔 たいふ, 本田に植える ほんでん, 神田で稲を刈る しんでん, 伸子で張る しんし and 晶子の大きさ しょうし (`NOT_BEHIND`, `NOT_BEFORE`). The texts are mostly older, and hide what a modern one means: 光子 the photon, 三輪トラック, 順子 in mahjong, 白石 in go, 山名の由来 and 寺の山内.
-So these are persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are 484.
-Of the 159 common ones only 71 are so called, 高山 and 大作 (`CALLED_LIKE_COMMON_WORD`), as 君 is きみ in 一生君を守る and 正直君には, 照明さん lights the stage and 英雄様 is a hero. 神木様 and 二神様 are holy, though 二神さん is somebody, and 小熊ちゃん is a bear cub. Of the 325 uncommon ones all but 13, 貴人さま and 平生君は (`NEVER_CALLED_SO`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
+Five are the word at some places, 兵部大輔 and 陸軍大輔 たいふ, 本田に植える ほんでん, 神田で稲を刈る しんでん, 伸子で張る しんし and 晶子の大きさ しょうし (`NOT_BEHIND`, `NOT_BEFORE`). The texts are mostly older, and hide what a modern one means: 光子 the photon, 三輪トラック, 順子 in mahjong, 白石 in go, 山名の由来 and 寺の山内.
+So these are persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are 478.
+Of the 157 common ones only 70 are so called, 高山 and 大作 (`CALLED_LIKE_COMMON_WORD`), as 君 is きみ in 一生君を守る and 正直君には, 照明さん lights the stage and 英雄様 is a hero. 神木様 and 二神様 are holy, though 二神さん is somebody, and 小熊ちゃん is a bear cub. Of the 321 uncommon ones all but 15, 貴人さま and 平生君は (`NEVER_CALLED_SO`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
 文明様式 and 西方君主, which only begin like a title. 兵部大輔殿 is たいふ with a title too. **It stays the word and changes only its reading**, so that 石油会社 still cuts 大石 and 下り 山下. A tap asks it for the word it has found, or 田 of 本田家 would say ほんでん, as 田家 is a name.
 
 **A name that ends inside a word.** `isCutByWord` asks for a common word. Any word in kanji cuts a name now that fewer than 20 people were seen with, if it
@@ -4368,10 +4368,10 @@ Of the 159 common ones only 71 are so called, 高山 and 大作 (`CALLED_LIKE_CO
 - or stands behind 大, 小, 新, 本, 今, 又, 御, a numeral and the like: 大|遠忌, 二|町歩 and 今|金欠,
 - or is a count behind a name that nobody was seen with: 米|一升, 縦|一列.
 
-It does not where a title, 家, 兄弟, 工場, 着 or a kind of place follows, 七平家, 三義兄弟 and 大町着. Nor is a shorter cut taken: 小伝馬船 stays 小伝馬, as it would be 小伝. No mountain stands before 岳 and another kanji, so 山岳 cuts 日本山, though 日本 alone is read otherwise.
+It does not where a title, 家, 兄弟, 工場, 着 or a kind of place follows, 七平家, 三義兄弟 and 大町着. Nor is a shorter cut taken: 小伝馬船 stays 小伝馬, as it would be 小伝. No mountain stands before 岳 and another kanji, so 山岳 cuts 日本山, though 日本 alone is read otherwise. Nor does a word cut a surname before a given name that people have, 今本|邦雄 by 本邦.
 
-With names off nothing changes: 480,532 parts of the texts up to 8 characters have the same entry, and 67,817 lines the same page, with counters on and off. With names on two of these parts are read otherwise, 蓮太郎 and 竜之助, as the persons are found on the page. `sweep:furigana`, `sweep:render` and
-`check:tap-consistency` are the same. Of 7,500 taps at random 5 change, all on these names.
+With names off no page changes: 480,532 parts of the texts up to 8 characters have the same entry, and 67,817 lines the same page, with counters on and off. With names on two of these parts are read otherwise, 蓮太郎 and 竜之助, as the persons are found on the page. `sweep:furigana`, `sweep:render` and
+`check:tap-consistency` are the same. Of 7,500 taps at random 5 change, all on these names. An automatic tap does not ask the setting, as before, so it says だいさく for 大作君 with names off too. In word mode none changes. Every word of the rule was tapped on each kanji before six words, 6,024 taps: 75 say otherwise than the page, as on master, and the same ones.
 
 **Accepted:**
 
@@ -4381,11 +4381,12 @@ With names off nothing changes: 480,532 parts of the texts up to 8 characters ha
 | 二口三口取交している       | 三 口取                      | 三口 取交し                                                                         |
 | 本町筋に出た               | 本 町筋                      | 本町 筋                                                                             |
 | 白水君                     | しろうず                     | neither is right, nor was しろみず                                                  |
-| 今里山, 新野球場           | 今 里山, 新 野球場           | made up: 147 of 918,000 seldom names before one of 180 words                        |
+| 今里山, 新野球場           | 今 里山, 新 野球場           | made up: 133 of 918,000 seldom names before one of 180 words                        |
 | ロッキー山下の禿鷲         | やました                     | さんか                                                                              |
 | 正子 and 愛子 as words     | まさこ, あいこ               | しょうし, midnight, and いとしご. In no text                                        |
 | 和子さま, 修造, 竜馬       | かずこ, しゅうぞう, りょうま | わこ, a young lord, しゅぞう, repair, and りゅうめ in shogi. In no text             |
 | 土方さん, 千家様, 町村さん | ひじかた, せんげ, まちむら   | どかた, a labourer, せんけ, a school of tea, and ちょうそん. Mostly they are people |
+| 真理先生, a novel          | まり                         | しんり                                                                              |
 
 **For the dictionary, not done here:**
 

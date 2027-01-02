@@ -61,20 +61,21 @@ const PERSON_OVER_WORD: ReadonlyMap<string, string> = new Map([
 
 /** Where some of them are the word: 兵部大輔 たいふ, 本田に植える ほんでん, 伸子で張る しんし and 晶子の大きさ しょうし. */
 const NOT_BEHIND: ReadonlyMap<string, RegExp> = new Map([
-  ["大輔", /[部務内蔵膳]$/],
+  ["大輔", /[部務内蔵膳法軍]$/],
   ["本山", /[御ご]$/],
+  ["牧野", /(?:[町村市県国]営|共同|公共)$/],
 ]);
 const NOT_BEFORE: ReadonlyMap<string, RegExp> = new Map([
   ["本田", /^(?:[にへ](?:植|移|定植)|移植|準備|整地|の(?:雑草|[水土]を)|を耕)/],
   ["神田", /^(?:で(?:稲|お?田植)|の稲[をがは刈穂])/],
-  ["牧野", /^(?:法|組合|改良|管理|で放牧)/],
+  ["牧野", /^(?:法|組合|改良|管理|で放牧|の面積)/],
   ["伸子", /^(?:張|で(?:張|布|反物))/],
   ["晶子", /^(?:径|サイズ|の(?:大きさ|サイズ|成長|粒|径))/],
   ["藤本", /^(?:植物|性)/],
   ["郁子", /^の[実木花]/],
   // A bear cub and a shape. 小熊先生 and 三角君 are persons.
   ["小熊", /^(?:ちゃん|くん|さん)/],
-  ["三角", /^さん/],
+  ["三角", /^(?:さん|くん)/],
   // People are called so too, 二神さん, but with 様 these are gods, a beast, a holy tree and a shrine.
   ...["二神", "三神", "白沢", "白澤", "神木", "本宮"].map((word): [string, RegExp] => [
     word,
@@ -93,7 +94,7 @@ const CALLED_LIKE_COMMON_WORD = new Set(
 );
 /** Uncommon ones that are no person even so: words for somebody, 貴人さま, and those that can stand alone, 平生君は. */
 const NEVER_CALLED_SO = new Set(
-  "武人 貴人 美姫 家長 国司 大黒 五男 平生 七生 万代 千年 年子 太平 高一 牧夫 楫取".split(" "),
+  "武人 貴人 美姫 家長 国司 大黒 五男 平生 七生 万代 千年 年子 太平 高一 牧夫 楫取 松濤".split(" "),
 );
 
 /** A title behind a word, and not 様式, 様々, 様に, 君主, 氏族 or 氏名. Nor a profession, as 新人選手 and 宣伝部長 are words. */

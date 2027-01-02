@@ -882,6 +882,22 @@ export function nameReadingDominance(
   return { share: (best.freq ?? 0) / total, total };
 }
 
+/** How people are called who have the kanji of the word `surface`, 大作 だいさく, if that is clear. For `isPersonHere`. */
+function personWithWord(
+  surface: string,
+  matches: NameMatch[],
+  isCommon: boolean,
+): string | undefined {
+  const person = personOverWord(surface);
+  if (person && matches.some(({ kanaForm }) => kanaForm === person)) return person;
+  if (!mayBePersonWithTitle(surface, isCommon)) return undefined;
+  // 一宮 is a city, いちのみや, and 一宮さん mostly いちみや.
+  const people = matches.map((match) => ({ ...match, isPlace: false }));
+  const best = pickBestNameMatch(surface, people);
+  const isSettled = !!best && isDominantNameReading(nameReadingDominance(best, people));
+  return isSettled ? best.kanaForm : undefined;
+}
+
 /**
  * The single-kana particles, the only kana a name's tail is mistaken for.
  * ね, よ and さ earn their place: they take 17 more junk name readings off
@@ -1256,6 +1272,10 @@ export async function resolveFuriganaBatch(
           isCounter: true,
           isCountedWord: !!word || undefined,
           isCommonWord,
+          // 八巻 is a hat, and 八巻さん やまき.
+          asPersonHere: word
+            ? personWithWord(surface, nameLookupMap.get(surface) ?? [], !!isCommonWord)
+            : undefined,
           wordJlpt: word?.jlptLevel ?? lookupMap.get(count?.counter ?? "")?.jlptLevel ?? undefined,
           fullKanjiForm: word || !count ? surface : count.counter,
           fullKanaForm: word || !count ? reading : count.counterReading,
@@ -1394,14 +1414,8 @@ export async function resolveFuriganaBatch(
       // Many given names of today are listed without a class, 颯太.
       if (/given|fem|masc|person|unclass/.test(nameShown?.nameType ?? "")) entry.isGivenName = true;
     } else if (bestWordMatch) {
-      const isSettled =
-        !!bestNameMatch && isDominantNameReading(nameReadingDominance(bestNameMatch, nameMatches));
       // It stays the word, which 石油 cuts in 大石油会社. Only its reading is the person's.
-      const person = personOverWord(surface);
-      if (person && nameMatches.some(({ kanaForm }) => kanaForm === person))
-        entry.asPersonHere = person;
-      else if (isSettled && mayBePersonWithTitle(surface, bestWordMatch.match.common))
-        entry.asPersonHere = bestNameMatch.kanaForm;
+      entry.asPersonHere = personWithWord(surface, nameMatches, !!isCommonWord);
       entry.wordJlpt = bestWordMatch.match.jlptLevel ?? levelOfPart(surface) ?? undefined;
     }
     if (isCommonWord) entry.isCommonWord = true;
@@ -2449,6 +2463,12 @@ function isCutByAnyWord(
 ): boolean {
   const behind = line.slice(name.length);
   if (BEHIND_ANY_NAME.test(behind) || isPersonBefore(behind)) return false;
+  // 邦雄 is somebody in 今本邦雄, and 本邦 no word there.
+  const isGivenName = (length: number) => {
+    const given = furiganaMap.get(behind.slice(0, length));
+    return !!given?.isName && !!given.isGivenName && !given.isNameNeverSeen;
+  };
+  if (isGivenName(3) || isGivenName(2)) return false;
   const kanji = /^\p{Script=Han}+/u.exec(text)?.[0] ?? "";
   let from = name.length - 1;
   while (from > 1 && !furiganaMap.has(name.slice(0, from))) from--;
