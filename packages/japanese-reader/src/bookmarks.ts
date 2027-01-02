@@ -1132,6 +1132,7 @@ async function analyseRuns(
 
   const literals = new Set<string>();
   for (const [word, rows] of wordRows) {
+    await giveWay();
     if ([...word].length === 1 && isKanjiChar(word)) literals.add(word);
     for (const { entryId, via } of rows) {
       if (via !== "kana" || !entryIdsWithKanji.has(entryId)) continue;
@@ -1159,14 +1160,15 @@ async function analyseRuns(
   const allRows = wordRows;
   const entriesOf = (word: string) =>
     (allRows.get(word) ?? []).map(({ entryId }) => entries.get(entryId)!);
-  wordRows = new Map(
-    [...allRows].map(([word, rows]) => {
-      if (!mayBeSeveralWords(word)) return [word, rows];
-      const listed = listedAs.get(word) ?? word;
-      const kept = new Set(withoutWordAndParticle(listed, entriesOf(word), entriesOf));
-      return [word, rows.filter(({ entryId }) => kept.has(entries.get(entryId)!))];
-    }),
-  );
+  wordRows = new Map(allRows);
+  for (const [word, rows] of allRows) {
+    await giveWay();
+    if (!mayBeSeveralWords(word)) continue;
+    const listed = listedAs.get(word) ?? word;
+    const kept = new Set(withoutWordAndParticle(listed, entriesOf(word), entriesOf));
+    const keptRows = rows.filter(({ entryId }) => kept.has(entries.get(entryId)!));
+    wordRows.set(word, keptRows);
+  }
 
   /** What a surface can be, each word with those of its entries that take the inflection. */
   const readingsOf = (surface: string) =>

@@ -2248,6 +2248,9 @@ describe("a novel in pieces, with readings of its own", () => {
       const marks = () => document.querySelectorAll("#page .bookmarked-word").length;
       for (let i = 0; i < 20 && marks() === 0; i++) await reader.settle();
       expectMarksOnWord();
+      // The next one asked only about the text that was new.
+      expect(asked.length).toBeGreaterThan(atFirst);
+      expect(asked.length - new Set(asked).size).toBeLessThan(asked.length / 10);
       await reader.close();
     });
 
