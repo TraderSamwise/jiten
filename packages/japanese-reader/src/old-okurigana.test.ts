@@ -27,6 +27,9 @@ describe("the kana of today", () => {
     ["植ゑた", "植えた"],
     ["例へば", "例えば"],
     ["見給へ", "見給え"],
+    ["狂はんと", "狂わんと"],
+    ["問はん", "問わん"],
+    ["行なはん", "行なわん"],
   ])("writes %s as %s", (old, today) => {
     expect(inKanaOfToday(old)).toBe(today);
   });
@@ -44,6 +47,8 @@ describe("the kana of today", () => {
     "夜は",
     "味はいかが",
     "歌はう",
+    "会はんぶん",
+    "歌はん",
     "よふけ",
     "思う",
   ])("has none for %s", (text) => {
@@ -107,6 +112,13 @@ describe("whether it is one where it stands", () => {
     ["old spelling", "老母", "問ひ", "て", false],
     ["old spelling", "昨日", "言はれた", "。", false],
     ["old spelling", "毎日", "考へた", "。", false],
+    ["old spelling", "我", "思はん", "。", false],
+    ["old spelling", "六三", "思はん", "ことの", false],
+    ["old spelling", "", "給はん", "こそ", false],
+    ["old spelling", "", "狂はん", "ばかりに", false],
+    ["old spelling", "寄", "合はん", "こを", true],
+    ["old spelling", "お", "祝はん", "ぶん", true],
+    ["old spelling", "", "願はん", "だんを", true],
     ["old spelling", "逮", "捕へた", "どる", true],
     ["old spelling", "試", "合はず", "っと", true],
     ["old spelling", "", "行はず", "れて", true],
@@ -186,6 +198,9 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["極に[近き]星", "近き 近い", "[極:ごく]に[近:ちか]き[星:ほし]"],
     ["赤く[燃ゆる]火", "燃ゆる 燃える", "[赤:あか]く[燃:も]ゆる[火:ひ]"],
     ["昨日[言はれた]。", "言はれた 言う", "[昨日:きのう][言:い]はれた。"],
+    ["彼は[狂はん]とす。", "狂はん 狂う", "[彼:かれ]は[狂:くる]はんとす。"],
+    ["再び[問はん]。", "問はん 問う", "[再:ふたた]び[問:と]はん。"],
+    ["命を[救はん]と走る。", "救はん 救う", "[命:いのち]を[救:すく]はんと[走:はし]る。"],
   ])("a tap on %s is %s, and the page is %s", async (marked, answer, ruby) => {
     expect(await taps(marked)).toEqual([answer]);
     expect(await page(marked.replace(/[[\]]/g, ""))).toBe(ruby);
@@ -199,6 +214,8 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["[家へ]は帰らない。", ["家 家", "へ へ"]],
     ["武蔵[は]うなずいた。", ["は は"]],
     ["貰う筋合[は]ない。", ["は は"]],
+    ["[寄合]はんこを押す。", ["寄合 寄り合い"]],
+    ["[見習]はんぶんで働く。", ["見習 見習い"]],
     ["伏見[へ]走る。", ["へ へ"]],
     ["[人が]好きだ。", ["人 人", "が が"]],
     ["この[例へ]の反論", ["例 例", "へ へ"]],

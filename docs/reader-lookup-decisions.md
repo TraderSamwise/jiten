@@ -4065,6 +4065,7 @@ marked at 思ふ, as it is at 思った.
 
 - へ alone only behind a kanji that is no noun by itself, 迎へ and 考へ, else before the rest of a verb, 例へば but この例へ. Not 会, 歌, 問 and 超 at all: 会へ行く, 超へこむ.
 - は before the rest of a verb, 言はれる and 言はない, not behind a kanji that is a noun, 損はない, and behind another noun only where nothing else can be meant: 昨日言はれた, but 筋合はない.
+- は before ん, 狂はん, see below.
 - What begins another word is one: 会は|ずっと, 声は|りっぱ, お通|ひとり, 敵|ふたり, 赤|きつね, 今|きめる, 大変|うるさい.
 - し is an ending only where no other follows, not in 新しい, 楽しみ or 勉強して. So 難しすぎる is 難しい and すぎる now, where it was 難し かたし and しすぎる.
 
@@ -4098,7 +4099,16 @@ name that was not meant, and no right one goes.
 noun of one kanji, 厭 いや, against a verb that a rule had to find and that is not common, 厭う, and takes the noun; written 厭う, it is the word as it stands and wins. The page
 takes the longer word. That is so in 11 of the 1,006 places, with 厭ふ, 労ふ, 報ふ, 係ふ and 生ふ, and a tap on the ふ gives the verb. Two more differ, 悲しゅう and 顔が見ゆる. 向ふ is むこう, as 向う is. 行はない is the verb, though 行 can be a line.
 
-**Left out:** ～ん, until the section above. つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
+**～ん of this spelling**, 2027-01-02, JTN-297: 狂はんとす, 給はん, 問はん. The rules of the section above had 結ばん, 払わんと, 迎へん and 行かん, but は was turned into わ only before the rest of a verb, and ん was not in
+that list, so a tap on 狂はん gave 狂 and 半. Now it is, behind every kanji but those that are nouns, and 問 is a noun before へ alone. 祝|はんぶん, 寄合|はんこ, 願|はんだん and the like stay two words.
+Of 117 places with a kanji and はん in 8.5 million letters of books, 22 change, all for the better: 給はん 11 times, where the page has たま for きゅう. 夕はん, ごはん, 家はん and 檀那はん stay, and in Tatoeba nothing changes.
+
+- A tap on the は, and not on the kanji, still takes the longer word in 4 of the 22: 給は|んこそ 判子, 給は|んもの 繁茂, 給は|んがいたは 版画, 思は|んこと 判子. In 狂はんとする it is 半途する.
+- 曰はん is のたまう, as 曰ふ is, and not いう.
+- **Left: ～んと欲す**, 渡らんと欲し. In 33 of 75 places the verb is not found, as the rule leaves んと欲 alone. Without that, they are, but 欲 is ほり or ほ in about half of them, a tap on 欲し is 欲しい, and the phrase んと欲す is lost.
+- **Left: what is rare.** ～からん of adjectives, 長からん, about 26 places, ～ざらん 11, and a tap on the ん itself behind another kanji, 攻め|ん 綿, about 36.
+
+**Left out:** つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
 
 **Rejected:**
 
