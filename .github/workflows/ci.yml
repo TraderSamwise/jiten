@@ -78,9 +78,10 @@ jobs:
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release download v1 --repo TraderSamwise/jiten-data --dir assets
-          --pattern dictionary.db --pattern dictionary-extended.db
+        # gh is content with one of the two, as while another dictionary is being published.
+        run: |
+          gh release download v1 --repo TraderSamwise/jiten-data --dir assets --pattern dictionary.db --pattern dictionary-extended.db
+          test -f assets/dictionary.db && test -f assets/dictionary-extended.db
 
       - name: Say that nothing was tested
         if: steps.published.outcome != 'success'
