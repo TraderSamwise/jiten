@@ -54,7 +54,7 @@ export const EntrySummary = React.memo(function EntrySummary({
         className={isBookmarked ? BOOKMARK_HIGHLIGHT_CLASS : undefined}
         style={isBookmarked ? BOOKMARK_HIGHLIGHT_STYLE : undefined}
       >
-        <View className="flex-row items-baseline gap-2">
+        <View className="max-w-full flex-row flex-wrap items-baseline gap-2">
           <Text className="shrink text-lg font-bold text-foreground">{spelling.text}</Text>
           {spelling.beside && (
             <Text className="shrink text-sm text-muted-foreground">{spelling.beside}</Text>
