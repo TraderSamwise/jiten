@@ -296,12 +296,14 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
   "tok" とき (2nd to 14th), ちゅ ちゅう (2nd to 11th), "tsuk" つき (2nd to 7th). 221 words enter
   the first five after two kana and 46 leave; after four letters 284 and 51.
 
-### Two tests expected the old order
+### Tests that expected the old order
 
 - **"money"** gives お金 (level 5) before 金 (level 3). The new order is right: お金 is the
   everyday word, and 金 alone can be read きん, "gold".
 - **"text"** gives テキスト, whose whole meaning is "text". It gave 条文 and 本文, "text (of a
   law)" and "text (of a book)", only because their spellings are shorter.
+- **"women" and "added"** give 女性 and 加える from version 32 on, which are a little more frequent than the easier 女 and 足す
+  (484 to 477 and 354 to 308). Each means just that, so both orders are right, and the tests take the one of the dictionary they have.
 
 ### Tried and rejected
 

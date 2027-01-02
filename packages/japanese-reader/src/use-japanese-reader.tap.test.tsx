@@ -149,50 +149,79 @@ describeWithDb("useJapaneseReader tap lookup", () => {
    * (1557390). The lookup has to offer the second one, or the highlight and
    * the tap disagree about what is under the finger.
    */
-  test("a tap offers the bookmarked word inside its own span", async () => {
-    const bookmarkPage = "毎朝励み、体を動かす。";
-    const bookmarked: ReaderBookRecord = {
-      ...book,
-      id: "b2",
-      rawContent: bookmarkPage,
-      totalChars: bookmarkPage.length,
-    };
-    const backend: JapaneseReaderBackend = {
-      dictDb,
-      extendedDb: null,
-      bookmarks: { version: "v1", hasEntryId: (entryId) => entryId === 1557390 },
-    };
-    const { result } = renderHook(() =>
-      useJapaneseReader({
-        bookId: "b2",
-        bookSource: { loadBook: async () => bookmarked, saveProgress: async () => {} },
-        backend,
-        settings: { ...SETTINGS, readerBookmarkHighlights: true },
-        settingsActions: SETTINGS_ACTIONS,
-        isDark: true,
-        initialLookupMode: "word",
-      }),
-    );
-    await waitFor(() => expect(result.current.readerViewProps).not.toBeNull());
+  test.each(["before", "after"])(
+    "a tap offers the bookmarked word inside its own span, %s the saved words are found",
+    async (when) => {
+      let found = () => {};
+      const search = when === "before" ? new Promise<void>((done) => (found = done)) : undefined;
+      let held = 0;
+      const slowDb: ReaderSqlDb = {
+        ...dictDb,
+        getAllAsync: async <T,>(sql: string, params?: unknown[]) => {
+          if (search && !tapped) await (held++, search);
+          return dictDb.getAllAsync<T>(sql, params);
+        },
+      };
+      let tapped = false;
+      const posted: string[] = [];
+      const bookmarkPage = "毎朝励み、体を動かす。";
+      const bookmarked: ReaderBookRecord = {
+        ...book,
+        id: "b2",
+        rawContent: bookmarkPage,
+        totalChars: bookmarkPage.length,
+      };
+      const backend: JapaneseReaderBackend = {
+        dictDb: slowDb,
+        extendedDb: null,
+        bookmarks: { version: "v1", hasEntryId: (entryId) => entryId === 1557390 },
+      };
+      const { result } = renderHook(() =>
+        useJapaneseReader({
+          bookId: "b2",
+          bookSource: { loadBook: async () => bookmarked, saveProgress: async () => {} },
+          backend,
+          settings: { ...SETTINGS, readerBookmarkHighlights: true },
+          settingsActions: SETTINGS_ACTIONS,
+          isDark: true,
+          initialLookupMode: "word",
+        }),
+      );
+      await waitFor(() => expect(result.current.readerViewProps).not.toBeNull());
+      result.current.readerViewRef.current = {
+        postMessage: (message: string) => posted.push(message),
+        injectJavaScript: () => {},
+      } as never;
+      if (search) {
+        await waitFor(() => expect(held).toBeGreaterThan(0));
+      } else {
+        await result.current.readerViewProps!.onMessage(JSON.stringify({ type: "ready" }));
+        await waitFor(() => expect(posted.join()).toContain("setBookmarkHighlights"));
+      }
+      tapped = true;
 
-    // The webview sends the tapped RUN alongside its clipped text window,
-    // because a placement is looked up by the run it belongs to.
-    await result.current.readerViewProps!.onMessage(
-      JSON.stringify({
-        type: "tap",
-        text: bookmarkPage,
-        tapOffset: bookmarkPage.indexOf("励"),
-        run: "毎朝励み",
-        runOffset: 2,
-      }),
-    );
+      // The webview sends the tapped RUN alongside its clipped text window,
+      // because a placement is looked up by the run it belongs to.
+      await result.current.readerViewProps!.onMessage(
+        JSON.stringify({
+          type: "tap",
+          text: bookmarkPage,
+          tapOffset: bookmarkPage.indexOf("励"),
+          run: "毎朝励み",
+          runOffset: 2,
+        }),
+      );
 
-    await waitFor(() => expect(result.current.lookupResults.length).toBeGreaterThan(0));
-    expect(result.current.lookupResults[0].matchedText).toBe("励み");
-    await waitFor(() =>
-      expect(result.current.lookupResults.map((r) => r.matchedText)).toContain("励む"),
-    );
-    const offered = result.current.lookupResults.find((r) => r.matchedText === "励む");
-    expect(offered!.entries.map((entry) => entry.id)).toEqual([1557390]);
-  });
+      await waitFor(() => expect(result.current.lookupResults.length).toBeGreaterThan(0));
+      expect(result.current.lookupResults.map((r) => r.matchedText)).toEqual(
+        search ? ["励み"] : expect.arrayContaining(["励み"]),
+      );
+      found();
+      await waitFor(() =>
+        expect(result.current.lookupResults.map((r) => r.matchedText)).toContain("励む"),
+      );
+      const offered = result.current.lookupResults.find((r) => r.matchedText === "励む");
+      expect(offered!.entries.map((entry) => entry.id)).toEqual([1557390]);
+    },
+  );
 });
