@@ -2462,6 +2462,11 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+`yarn eas build --local` makes the same build on a Mac, free of charge. Two traps:
+
+- **A new capability**, such as Sign in with Apple: with an App Store Connect key, `eas-cli` 20 says "Synced capabilities: Enabled" although Apple refused, hides the error and signs with the old profile. Look at the app's identifier at Apple first. If it is not on there, switch it on (`POST /v1/bundleIdCapabilities` takes the key). Then `eas-cli` finds the profile invalid and renews it.
+- **`brew install fastlane`** can bring a newer Ruby, with which the installed CocoaPods does not start. Try `pod --version` after it, and mend it with `brew upgrade cocoapods`.
+
 #### Updates for two builds
 
 After a build with native changes, phones that still have the one before go on getting updates, from a branch of their own. Both are published to the same channel: a phone only takes an update whose `runtimeVersion`, such as `1.0.0-27`, is that of its build.
