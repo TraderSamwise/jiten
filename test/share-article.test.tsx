@@ -21,8 +21,22 @@ const h = vi.hoisted(() => ({
   dispatch: vi.fn(),
   alert: vi.fn(),
   confirm: vi.fn(),
-  /** By address. Null is refused by the site, and what is not here never comes. */
-  pages: {} as Record<string, { url?: string; html: string; later?: string } | null>,
+  /** By address. What is not here never comes. */
+  pages: {} as Record<
+    string,
+    {
+      url?: string;
+      html?: string;
+      /** What it has after `loadsFor`, or after a while if that is not given. */
+      laterHtml?: string;
+      /** In milliseconds. */
+      loadsFor?: number;
+      sends?: string[];
+      /** Right after it was read. */
+      breaks?: boolean;
+      onSight?: (webView: any) => void;
+    }
+  >,
   webViews: [] as any[],
   /** The folder that the app and the extension have in common, or null if iOS gives none. */
   shared: new Map() as Map<string, string> | null,
@@ -100,7 +114,7 @@ vi.mock("@react-navigation/native", () => ({
   CommonActions: { reset: (state: unknown) => state },
 }));
 
-/** The web: what stands at an address, or why it does not come. */
+/** The web: what stands at an address. What does not come is up to `onSight`. */
 vi.mock("react-native-webview", () => ({
   WebView: React.forwardRef((given: any, ref) => {
     h.webViews.push(given);
@@ -110,16 +124,35 @@ vi.mock("react-native-webview", () => ({
     }));
     React.useEffect(() => {
       const page = h.pages[given.source.uri];
-      if (!page) return void (page === null ? given.onHttpError() : undefined);
-      const { url = given.source.uri, html, later } = page;
+      if (!page) return;
+      if (page.onSight) return page.onSight(given);
+      const { url = given.source.uri, html, laterHtml, loadsFor = 0, sends = [], breaks } = page;
       const dom = new JSDOM(html, { url, runScripts: "outside-only", pretendToBeVisual: true });
+      const { document } = dom.window;
       window.current = dom.window;
+      const say = (data: string, from = url) =>
+        given.onMessage({ nativeEvent: { data, url: from } });
       (dom.window as any).ReactNativeWebView = {
-        postMessage: (data: string) => given.onMessage({ nativeEvent: { data, url } }),
+        postMessage(data: string) {
+          say(data);
+          if (breaks) given.onContentProcessDidTerminate();
+        },
       };
-      if (later) setTimeout(() => (dom.window.document.body.innerHTML = later), 1500);
+      let state: DocumentReadyState = loadsFor ? "interactive" : "complete";
+      Object.defineProperty(document, "readyState", { get: () => state });
+      // As for a page that changes its address by itself while it is loading.
       given.onLoad();
-      return () => dom.window.close();
+      for (const message of sends) say(message, "https://ads.example/");
+      const timer = setTimeout(() => {
+        if (laterHtml) document.body.innerHTML = laterHtml;
+        if (!loadsFor) return;
+        state = "complete";
+        given.onLoad();
+      }, loadsFor || 1500);
+      return () => {
+        clearTimeout(timer);
+        dom.window.close();
+      };
     }, []);
     return null;
   }),
@@ -374,17 +407,33 @@ describe("sharing an article", () => {
   });
 
   describe("by its link alone, as from an app that is not Safari", () => {
-    const ARTICLE = `<title>猫の話</title><nav>メニュー</nav><article><h1>猫の話</h1><p>一。${LONG}</p><p>二。${LONG.repeat(2)}</p></article>`;
+    const body = (text: string) => `<nav>メニュー</nav><article><h1>猫の話</h1>${text}</article>`;
+    const ARTICLE = `<title>猫の話</title>${body(`<p>一。${LONG}</p><p>二。${LONG.repeat(2)}</p>`)}`;
+    const AT = "https://example.com/neko";
+    const books = () => h.db.getAllAsync("SELECT * FROM books");
+    /** Shares it, and opens the page that imports. */
+    function open(shared: { url?: string; text?: string }) {
+      render(<ShareExtension {...(shared as any)} />);
+      h.params = arrive(h.openHostApp.mock.lastCall![0]);
+      return render(<ImportArticleScreen />);
+    }
+    const isStored = (timeout = 1000) =>
+      waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce(), { timeout });
+    const isRefused = async (timeout = 1000) => {
+      await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"), { timeout });
+      expect(h.alert.mock.calls).toEqual([["Page not opened", expect.stringMatching(/Safari/)]]);
+      expect(await books()).toEqual([]);
+    };
 
     it.each([
-      ["as a link", { url: "https://example.com/neko", text: "猫の話" }],
-      ["as the only thing in a text", { text: " https://example.com/neko\n" }],
-      ["by plain http, which iOS does not load", { url: "http://example.com/neko" }],
-    ])("opens the page and stores its article, %s", async (_, shared) => {
-      h.pages["https://example.com/neko"] = {
-        url: "https://www.example.com/a/neko",
-        html: ARTICLE,
-      };
+      ["a link", { url: AT, text: "猫の話" }],
+      ["a text that is an address", { text: ` ${AT}\n` }],
+      ["a title and an address", { text: `猫の話 ${AT}` }],
+      ["a title, and an address in the next line", { text: `猫の話\n${AT}` }],
+      ["plain http, which iOS does not load", { url: "http://example.com/neko" }],
+      ["an address without slashes, which would end the app", { url: "https:example.com/neko" }],
+    ])("opens the page and stores its article: %s", async (_, shared) => {
+      h.pages[AT] = { url: "https://www.example.com/a/neko", html: ARTICLE };
       const book = await shareAs(shared);
       expect(book).toMatchObject({
         title: "猫の話",
@@ -396,57 +445,108 @@ describe("sharing an article", () => {
       expect(h.alert).not.toHaveBeenCalled();
     });
 
+    it("tries the address if Safari found no text", async () => {
+      h.pages[AT] = { html: ARTICLE };
+      const book = await shareAs({ preprocessingResults: { title: "", content: "" }, url: AT });
+      expect(book).toMatchObject({ title: "猫の話" });
+    });
+
+    it("waits until the page is whole, also if that says before that it has loaded", async () => {
+      const rest = `<p>三。${LONG}</p>`;
+      const first = `<p>一。${LONG.repeat(3)}</p>`;
+      h.pages[AT] = { html: body(first), loadsFor: 800, laterHtml: body(first + rest) };
+      open({ url: AT });
+      await isStored(3000);
+      expect((await books())[0].raw_content).toContain("三。");
+    });
+
     it("takes a short article once it stays as it is", async () => {
-      h.pages["https://example.com/"] = {
-        html: `<title>題</title><article><p>${LONG}</p></article>`,
-      };
-      render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
-      h.params = arrive(h.openHostApp.mock.lastCall![0]);
-      render(<ImportArticleScreen />);
-      await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce(), { timeout: 2500 });
+      h.pages[AT] = { html: body(`<p>${LONG}</p>`) };
+      open({ url: AT });
+      await isStored(2500);
     });
 
     it("waits for a page that gets its text late", async () => {
-      h.pages["https://example.com/"] = { html: "<title>題</title><p>…</p>", later: ARTICLE };
-      render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
-      h.params = arrive(h.openHostApp.mock.lastCall![0]);
-      render(<ImportArticleScreen />);
-      await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce(), { timeout: 8000 });
-      expect((await h.db.getFirstAsync("SELECT * FROM books")).raw_content).toContain(LONG);
-    }, 10_000);
+      h.pages[AT] = { html: "<title>題</title>", laterHtml: ARTICLE };
+      open({ url: AT });
+      await isStored(8000);
+      expect((await books())[0].raw_content).toContain(LONG);
+    });
 
-    it.each([
-      ["refuses it", null],
-      ["has no text", { html: "<div></div>" }],
-    ])(
-      "says so if the site %s, and stores nothing",
-      async (_, page) => {
-        h.pages["https://example.com/"] = page;
-        render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
-        h.params = arrive(h.openHostApp.mock.lastCall![0]);
-        render(<ImportArticleScreen />);
-        await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"), { timeout: 8000 });
-        expect(h.alert).toHaveBeenCalledWith("Page not opened", expect.stringMatching(/Safari/));
-        expect(await h.db.getFirstAsync("SELECT id FROM books")).toBeNull();
+    it("does not listen to what the page or its frames say by themselves", async () => {
+      const sends = [
+        "ready",
+        "1",
+        "null",
+        '{"type":"ready"}',
+        '{"content":1}',
+        '{"content":"偽"}',
+        '{"mark":"x","best":{"content":"偽"}}',
+      ];
+      h.pages[AT] = { html: ARTICLE, sends, loadsFor: 300 };
+      open({ url: AT });
+      await isStored();
+      const [book] = await books();
+      expect(book).toMatchObject({ title: "猫の話", source_url: AT });
+    });
+
+    it.each(["onError", "onHttpError", "onContentProcessDidTerminate", "onRenderProcessGone"])(
+      "says so if the page does not come (%s), once",
+      async (event) => {
+        h.pages[AT] = { onSight: (webView) => (webView[event](), webView.onError()) };
+        open({ url: AT });
+        await isRefused();
       },
-      10_000,
     );
 
-    it("gives up on a page that never comes", async () => {
+    it.each([
+      ["never comes", undefined],
+      ["has no text", { html: "<div></div>" }],
+    ])("gives up on a page that %s", async (_, page) => {
+      if (page) h.pages[AT] = page;
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
-      h.params = arrive(h.openHostApp.mock.lastCall![0]);
-      render(<ImportArticleScreen />);
+      open({ url: AT });
       await waitFor(() => expect(h.webViews).not.toHaveLength(0));
       await act(async () => void (await vi.advanceTimersByTimeAsync(31_000)));
       vi.useRealTimers();
-      await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"));
-      expect(h.alert).toHaveBeenCalledWith("Page not opened", expect.any(String));
+      await isRefused();
     });
 
-    it("lets the page open no other app, and says nothing in its name", async () => {
-      h.pages["https://example.com/"] = { html: ARTICLE };
-      await shareAs({ url: "https://example.com/" });
+    it("keeps what was read if the page breaks right after that", async () => {
+      h.pages[AT] = { html: ARTICLE, breaks: true };
+      expect(await shareAs({ url: AT })).toMatchObject({ title: "猫の話" });
+      expect(h.alert).not.toHaveBeenCalled();
+    });
+
+    it("does not read it anew if the app starts afresh and gets the link again", async () => {
+      h.pages[AT] = { html: ARTICLE };
+      await shareAs({ url: AT });
+      cleanup();
+      h.dispatch.mockClear();
+      h.pages[AT] = { html: ARTICLE.replace("一。", "3分前。") };
+      render(<ImportArticleScreen />);
+      await isStored();
+      expect(await books()).toHaveLength(1);
+      expect(h.webViews).toHaveLength(1);
+    });
+
+    it("says that it is not saved if another is shared while it is read", async () => {
+      const { rerender } = open({ url: AT });
+      await waitFor(() => expect(h.webViews).toHaveLength(1));
+      h.pages["https://b.jp/"] = { html: ARTICLE };
+      render(<ShareExtension {...({ url: "https://b.jp/" } as any)} />);
+      h.params = arrive(h.openHostApp.mock.lastCall![0]);
+      rerender(<ImportArticleScreen />);
+      await isStored();
+      expect(h.alert.mock.calls).toEqual([
+        ["Page not saved", expect.stringMatching(/^example\.com was still being read/)],
+      ]);
+      expect((await books()).map((book: any) => book.source_url)).toEqual(["https://b.jp/"]);
+    });
+
+    it("lets the page do nothing but load", async () => {
+      h.pages[AT] = { html: ARTICLE };
+      await shareAs({ url: AT });
       const [given] = h.webViews;
       const may = (url: string) => given.onShouldStartLoadWithRequest({ url });
       expect(["https://a.jp/", "http://a.jp/", "about:srcdoc"].map(may)).toEqual([
@@ -457,18 +557,23 @@ describe("sharing an article", () => {
       expect(["itms-apps://x", "jiten://settings", "tel:1", "file:///etc"].map(may)).toEqual(
         Array(4).fill(false),
       );
-      // Else the WebView asks iOS to open what is not on its list, before it asks here.
-      expect(given.originWhitelist).toEqual(["*"]);
-      expect(given.incognito).toBe(true);
-      const page = { alert: () => "shown" } as any;
+      expect(given).toMatchObject({
+        // Else the WebView asks iOS to open what is not on its list, before it asks here.
+        originWhitelist: ["*"],
+        incognito: true,
+        mediaCapturePermissionGrantType: "deny",
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly: false,
+      });
+      const page = { alert: () => 1, confirm: () => 1, prompt: () => 1 } as any;
       new Function("window", given.injectedJavaScriptBeforeContentLoaded)(page);
-      expect(page.alert()).toBeNull();
+      expect([page.alert(), page.confirm(), page.prompt()]).toEqual([null, null, null]);
     });
 
     it("opens no page for a link of another app or a website", async () => {
       for (const params of [
-        { link: "https://example.com/", url: "https://example.com/" },
-        arrive(articleLink({ link: "https://example.com/" })),
+        { url: AT },
+        arrive(articleLink({ other: { url: AT } })),
+        arrive(articleLink({ other: { text: AT } })),
       ]) {
         vi.clearAllMocks();
         h.params = params;
@@ -480,16 +585,29 @@ describe("sharing an article", () => {
     });
   });
 
-  it("stores a text as a text of its own, with its first line for a title", async () => {
-    const text = `吾輩は猫である。\n名前はまだ無い。https://example.com/`;
-    expect(await shareAs({ text })).toMatchObject({
-      title: "吾輩は猫である。",
-      raw_content: text,
-      source: "article",
-      source_url: "",
+  describe("that is a text", () => {
+    it.each([
+      ["吾輩は猫である。\n名前はまだ無い。\nhttps://example.com/", "吾輩は猫である。"],
+      ["https://example.com/neko、面白い話だった。", "https://example.com/neko、面白い話だった。"],
+      ["見て：https://example.com/ これ", "見て：https://example.com/ これ"],
+      [`${"あ".repeat(39)}😀😀`, `${"あ".repeat(39)}😀`],
+      ["ログイン\nして、読んだ。", "ログイン"],
+    ])("stores it as it is, with its first line for a title: %j", async (text, title) => {
+      expect(await shareAs({ text })).toMatchObject({
+        title,
+        raw_content: text,
+        source: "article",
+        source_url: "",
+      });
+      expect(h.webViews).toEqual([]);
+      expect(h.alert).not.toHaveBeenCalled();
+      expect(h.confirm).not.toHaveBeenCalled();
     });
-    expect(h.webViews).toEqual([]);
-    expect(h.alert).not.toHaveBeenCalled();
+
+    it("says so if there was nothing at all", async () => {
+      expect(await shareAs({})).toBeNull();
+      expect(h.alert).toHaveBeenCalledWith("Nothing to read", expect.stringMatching(/you shared/));
+    });
   });
 
   describe("that is a sign-in page", () => {

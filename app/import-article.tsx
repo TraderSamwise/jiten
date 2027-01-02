@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Platform, View, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
@@ -13,7 +13,8 @@ import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
 import { openedIn } from "@/lib/opened-in";
 import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
-import { plainSiteOf, webAddress } from "@/lib/web-address";
+import { withoutPage } from "@/lib/share-extension/without-page";
+import { plainSiteOf } from "@/lib/web-address";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 
@@ -29,7 +30,8 @@ interface Offer {
 /** Another article shared while this screen is open only changes its parameters. */
 export default function ImportArticleScreen() {
   const params = useTextParams<LinkParams>();
-  return <ImportArticle key={JSON.stringify(params)} params={params} />;
+  const reading = useRef<string | null>(null);
+  return <ImportArticle key={JSON.stringify(params)} params={params} reading={reading} />;
 }
 
 /** The app's own share button leaves the article in a file, which only that can do. Any other link has it. */
@@ -40,10 +42,45 @@ async function readArticle(params: LinkParams): Promise<SharedArticle | null> {
   return readLeftArticle(params.file);
 }
 
+/** What is to be stored, or the page that has to be read for it first, or why there is neither. */
+interface Arrived {
+  article?: SharedArticle;
+  /** Only the app's own share button can have a page opened. */
+  address?: string;
+  isText?: true;
+  reason?: "old" | "broken" | "unread" | "empty" | "nothing";
+}
+
+/** With a page that has no text, what came beside it can still help. */
+function sortOut(article: SharedArticle | null, isFile: boolean): Arrived {
+  if (!article) return { reason: "old" };
+  if (article.content?.trim()) return { article };
+  const rest = withoutPage(article.other ?? {});
+  if (!rest) return { reason: article.url ? "empty" : "nothing" };
+  if ("article" in rest) return { article: rest.article, isText: true };
+  return isFile ? { address: rest.address } : { reason: "unread" };
+}
+
+const REASONS = {
+  broken: ["Article not saved", "It did not arrive whole. Please share it again."],
+  unread: [
+    "Page not opened",
+    "Jiten could not read that page. Check your connection. If the page opens in Safari, share it from there.",
+  ],
+  empty: ["Nothing to read", "No text was found on that page, so it was not saved."],
+  nothing: ["Nothing to read", "There was no page, link or text in what you shared."],
+} as const;
+
 /** The library opens much sooner, unless it is upgraded or does not open at all. */
 const LATE_MS = 10_000;
 
-function ImportArticle({ params }: { params: LinkParams }) {
+interface ImportArticleProps {
+  params: LinkParams;
+  /** The page that is being read at the moment, for the article that takes its place. */
+  reading: React.RefObject<string | null>;
+}
+
+function ImportArticle({ params, reading }: ImportArticleProps) {
   const router = useRouter();
   const navigation = useNavigation();
   const userDb = useUserDb();
@@ -65,26 +102,40 @@ function ImportArticle({ params }: { params: LinkParams }) {
     return () => clearTimeout(timer);
   }, []);
 
-  const [arrived, setArrived] = useState<{
-    article: SharedArticle | null;
-    /** Why there is none. Without a reason it was opened long ago. */
-    reason?: "broken" | "unread";
-  } | null>(null);
-  /** The page that has to be read first. Only the app's own share button can ask for that. */
+  const [arrived, setArrived] = useState<Arrived | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   useEffect(() => {
-    readArticle(params).then(
-      (article) => {
-        const link = params.file ? webAddress(article?.link) : null;
-        if (link) setAddress(link);
-        else setArrived({ article });
-      },
-      (err) => {
-        console.warn("[import-article] Could not read the article:", err);
-        setArrived({ article: null, reason: "broken" });
-      },
-    );
+    if (reading.current) {
+      const site = plainSiteOf(reading.current);
+      alert("Page not saved", `${site} was still being read. Please share it again.`);
+      reading.current = null;
+    }
+    readArticle(params)
+      .then((article) => sortOut(article, !!params.file))
+      .then(
+        (found) => {
+          if (!found.address) return setArrived(found);
+          reading.current = found.address;
+          setAddress(found.address);
+        },
+        (err) => {
+          console.warn("[import-article] Could not read the article:", err);
+          setArrived({ reason: "broken" });
+        },
+      );
   }, []);
+
+  async function takePage(article: SharedArticle) {
+    reading.current = null;
+    if (!article.content?.trim()) return setArrived({ reason: "unread" });
+    try {
+      const { keepArticle } = await import("@/lib/share-extension/article-file");
+      keepArticle(params.file, article);
+    } catch (err) {
+      console.warn("[import-article] The page is read again if the link comes again:", err);
+    }
+    setArrived({ article });
+  }
 
   useEffect(() => {
     if (!userDb || !arrived || imported.current) return;
@@ -95,22 +146,15 @@ function ImportArticle({ params }: { params: LinkParams }) {
       if (shown.current) router.replace("/reader" as any);
     };
 
-    const { article, reason } = arrived;
-    if (!article && !reason) {
+    const { article, reason, isText } = arrived;
+    if (reason === "old") {
       // It was opened long ago, and is in the library if it was stored.
       if (shown.current) router.replace("/reader" as any);
       return;
     }
-    if (reason === "unread") {
-      refuse(
-        "Page not opened",
-        "Jiten could not read that page. Check your connection. If the page opens in Safari, share it from there.",
-      );
-      return;
-    }
     if (!article) {
-      refuse("Article not saved", "It did not arrive whole. Please share it again.");
-      return;
+      const [title, why] = REASONS[reason ?? "nothing"];
+      return refuse(title, why);
     }
     const { cut } = article;
     const textOf = (part: unknown) => (typeof part === "string" ? part : "");
@@ -122,11 +166,6 @@ function ImportArticle({ params }: { params: LinkParams }) {
       imageUrl: textOf(article.imageUrl),
     };
 
-    if (!data.content.trim()) {
-      refuse("Nothing to read", "No text was found on that page, so it was not saved.");
-      return;
-    }
-
     const fail = (e: unknown) => {
       console.error("Article import failed:", e);
       refuse("Article not saved", e instanceof Error ? e.message : "Unknown error");
@@ -135,6 +174,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
     /** With `mayGo`, no other unsaved article goes for it. */
     const store = async (mayGo?: string[]) => {
       const isWanted =
+        isText ||
         !looksLikeSignInPage(data) ||
         (await confirm(
           "This looks like a sign-in page",
@@ -191,10 +231,11 @@ function ImportArticle({ params }: { params: LinkParams }) {
       {address && !arrived && (
         <PageReader
           address={address}
-          onRead={(article) =>
-            setArrived(article.content?.trim() ? { article } : { article: null, reason: "unread" })
-          }
-          onFail={() => setArrived({ article: null, reason: "unread" })}
+          onRead={takePage}
+          onFail={() => {
+            reading.current = null;
+            setArrived({ reason: "unread" });
+          }}
         />
       )}
       {isLate && !userDb && (

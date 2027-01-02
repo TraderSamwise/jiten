@@ -1,0 +1,28 @@
+import { webAddress } from "../web-address";
+import type { SharedArticle } from "./article-link";
+
+/** An address, with what may be the title of its page in the line before it. Japanese marks end it. */
+const ADDRESS = /^(?:[^\n]{0,150}\s)?(https?:\/\/[^\s、。，．！？「」『』（）]+)$/i;
+
+/** As it is to be asked for, or null if it is none of the web. iOS loads nothing by plain http. */
+function addressOf(text: string | undefined): string | null {
+  const known = webAddress(text?.trim());
+  // Written out, as `https:example.com` would end the app in the WebView.
+  return known && new URL(known).href.replace(/^http:/, "https:");
+}
+
+/**
+ * What to do with what an app shared that has no page to give: read the one at `address`, or store
+ * the text. Not decided in the share extension, whose `URL` knows little and which no update reaches.
+ */
+export function withoutPage({
+  url,
+  text = "",
+}: NonNullable<SharedArticle["other"]>): { address: string } | { article: SharedArticle } | null {
+  const address = addressOf(url) ?? addressOf(ADDRESS.exec(text.trim())?.[1]);
+  if (address) return { address };
+  if (!text.trim()) return null;
+  const [line] = text.trim().split("\n", 1);
+  // Not between the halves of a character.
+  return { article: { title: [...line].slice(0, 40).join("").trim(), content: text } };
+}

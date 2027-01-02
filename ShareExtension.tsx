@@ -2,11 +2,7 @@ import { useEffect } from "react";
 import { Text, View, ActivityIndicator, StyleSheet } from "react-native";
 import { close, openHostApp, type InitialProps } from "expo-share-extension";
 import { leaveArticle } from "@/lib/share-extension/article-file";
-import {
-  articleLink,
-  sharedWithoutPage,
-  type SharedArticle,
-} from "@/lib/share-extension/article-link";
+import { articleLink, type SharedArticle } from "@/lib/share-extension/article-link";
 
 /** A link that only names the article, or has it, about which the app asks before it saves it. */
 function linkFor(article: SharedArticle): string {
@@ -22,7 +18,7 @@ function linkFor(article: SharedArticle): string {
 export default function ShareExtension({ preprocessingResults, url, text }: InitialProps) {
   useEffect(() => {
     const page = preprocessingResults as SharedArticle | undefined;
-    openHostApp(linkFor(page ?? sharedWithoutPage(url, text)));
+    openHostApp(linkFor({ ...page, other: { url, text } }));
     close();
   }, []);
 

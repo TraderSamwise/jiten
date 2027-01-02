@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
@@ -9,24 +9,36 @@ const LIMIT_MS = 30_000;
 
 /** The app would show what a page says with these, above itself. */
 const SILENT = "window.alert = window.confirm = window.prompt = () => null; true;";
-/** Some pages get their text only after they have loaded, so a short one is read until it stays as it is. */
-const READ = `${pageScript}
-(() => {
+/**
+ * Reads the page once it is whole, and says so with `mark`, which no frame and no message of the
+ * page has. Some pages get their text only after that, so a short one is read until it stays as it
+ * is, and an empty one for 20 seconds.
+ */
+const readWith = (mark: string) => `
+if (!window["${mark}"]) {
+  window["${mark}"] = true;
+  ${pageScript}
   let best = { content: "" };
   let before = -1;
-  let tries = 5;
+  let tries = 0;
   const look = () => ExtensionPreprocessingJS.run({
     completionFunction(found) {
       if (found.content.length > best.content.length) best = found;
       const length = best.content.trim().length;
-      const isWhole = length >= 500 || (length >= 100 && length === before);
+      tries += 1;
+      const isWhole =
+        length >= 500 ||
+        (length >= 100 && length === before) ||
+        (length > 0 && tries >= 5) ||
+        tries >= 20;
       before = length;
-      if (!isWhole && --tries > 0) setTimeout(look, 1000);
-      else window.ReactNativeWebView.postMessage(JSON.stringify(best));
+      if (isWhole) window.ReactNativeWebView.postMessage(JSON.stringify({ mark: "${mark}", best }));
+      else setTimeout(look, 1000);
     },
   });
-  look();
-})();
+  const start = () => (document.readyState === "complete" ? look() : setTimeout(start, 200));
+  start();
+}
 true;`;
 
 interface PageReaderProps {
@@ -37,28 +49,25 @@ interface PageReaderProps {
 
 export function PageReader({ address, onRead, onFail }: PageReaderProps) {
   const webView = useRef<WebView>(null);
-  const isDone = useRef(false);
-  const end = (tell: () => void) => {
-    if (isDone.current) return;
-    isDone.current = true;
-    tell();
-  };
-  const fail = () => end(onFail);
 
   useEffect(() => {
-    const timer = setTimeout(fail, LIMIT_MS);
+    const timer = setTimeout(onFail, LIMIT_MS);
     return () => clearTimeout(timer);
   }, []);
 
+  const [mark] = useState(() => `jiten${Math.random().toString(36).slice(2)}`);
   function hear({ nativeEvent: { data, url } }: WebViewMessageEvent) {
-    let found: SharedArticle | null = null;
+    // The page and its frames can send something too, and anything.
+    if (!data.includes(mark)) return;
+    let best: SharedArticle | undefined;
     try {
-      found = JSON.parse(data);
+      best = JSON.parse(data).best;
     } catch {
-      // The page can send something too.
+      return;
     }
+    if (typeof best?.content !== "string") return;
     // The address is not the page's to say.
-    if (found && typeof found === "object") end(() => onRead({ ...found, url }));
+    onRead({ ...best, url });
   }
 
   return (
@@ -71,8 +80,7 @@ export function PageReader({ address, onRead, onFail }: PageReaderProps) {
     >
       <WebView
         ref={webView}
-        // iOS lets the app load nothing by plain http.
-        source={{ uri: address.replace(/^http:/i, "https:") }}
+        source={{ uri: address }}
         // What is not on this list, iOS would open in another app.
         originWhitelist={["*"]}
         onShouldStartLoadWithRequest={({ url }) => /^(https?|about|data|blob):/i.test(url)}
@@ -84,12 +92,13 @@ export function PageReader({ address, onRead, onFail }: PageReaderProps) {
         mediaCapturePermissionGrantType="deny"
         injectedJavaScriptBeforeContentLoaded={SILENT}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
-        onLoad={() => webView.current?.injectJavaScript(READ)}
+        // Also as a page changes its address by itself, which can be long before it is whole.
+        onLoad={() => webView.current?.injectJavaScript(readWith(mark))}
         onMessage={hear}
-        onError={fail}
-        onHttpError={fail}
-        onContentProcessDidTerminate={fail}
-        onRenderProcessGone={fail}
+        onError={onFail}
+        onHttpError={onFail}
+        onContentProcessDidTerminate={onFail}
+        onRenderProcessGone={onFail}
       />
     </View>
   );

@@ -1,5 +1,3 @@
-import { webAddress } from "../web-address";
-
 export interface SharedArticle {
   title?: string;
   content?: string;
@@ -8,15 +6,8 @@ export interface SharedArticle {
   imageUrl?: string;
   /** The text was too long for a link, so this is only its beginning. */
   cut?: boolean;
-  /** All there is: an address, whose page the app has to read itself. */
-  link?: string;
-}
-
-/** What another app shared that is no page: a link, also as the only thing in a text, or a text. */
-export function sharedWithoutPage(url = "", text = ""): SharedArticle {
-  const link = webAddress(url) ?? (/^\S+$/.test(text.trim()) ? webAddress(text.trim()) : null);
-  if (link) return { link };
-  return { title: text.trim().split("\n", 1)[0].slice(0, 40).trim(), content: text };
+  /** What came without a page, or beside one: as an app that is not Safari shares it. */
+  other?: { url?: string; text?: string };
 }
 
 // Longer than this may not fit in a link.
