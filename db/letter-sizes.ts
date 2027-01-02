@@ -189,17 +189,20 @@ export async function settleLetterSizes(
       // A try before this one may have asked a cloud that had no such book yet. Another device has
       // sent it since, with another size under the same date.
       else if (isUnsent || unsure.has(id)) {
-        // Not if another window has taken a later one meanwhile. Of an unsure book the date says
-        // nothing about the size.
+        // Not if another window has taken or sent a later one meanwhile. That dates the book, and its
+        // sync ends or changes the note of an unsure one. A page that is turned only dates it.
         const take = `UPDATE books SET font_size = ?
-          WHERE id = ? AND font_size IS ? AND (? OR updated_at = ?) AND NOT ${HAS_NEW_SIZE}`;
-        const args = [theirSize, id, size, unsure.has(id) ? 1 : 0, updatedAt];
+          WHERE id = ? AND font_size IS ? AND NOT ${HAS_NEW_SIZE} AND (updated_at = ?
+            OR EXISTS (SELECT 1 FROM sync_meta WHERE key = ? AND value = ?))`;
+        const note = [SIZE_UNSURE_KEY + id, unsure.get(id) ?? ""];
+        const args = [theirSize, id, size, updatedAt, ...note];
         if (!(await ifRoom(() => db.runAsync(take, args)))) sure.delete(id);
       }
     }
     if (newer.length > 0 && !(await ifRoom(() => pull(newer)))) continue;
-    const forget = "DELETE FROM sync_meta WHERE key = ?";
-    for (const id of sure) await ifRoom(() => db.runAsync(forget, [SIZE_UNSURE_KEY + id]));
+    const forget = "DELETE FROM sync_meta WHERE key = ? AND value = ?";
+    for (const id of sure)
+      await ifRoom(() => db.runAsync(forget, [SIZE_UNSURE_KEY + id, unsure.get(id)!]));
   }
   if (noted !== "1" && isNoted) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
 
