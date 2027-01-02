@@ -327,8 +327,16 @@ function ListDetailScreen() {
     }, [userDb, dictDb, id]),
   );
 
+  /**
+   * How many words are on their way out of the list. What goes through the whole list waits for the
+   * last of them: of 6,000 words, each time takes long enough to hold up the next ones.
+   */
+  const removingRef = useRef(0);
+  const [removals, noteRemoved] = useReducer((n: number) => n + 1, 0);
+
   useEffect(() => {
     if (!dictDb || totalCount === 0) return setMissingCount(0);
+    if (removingRef.current > 0) return;
     let isCurrent = true;
     countMissing(dictDb, allRowsRef.current)
       .then((count) => isCurrent && setMissingCount(count))
@@ -341,7 +349,7 @@ function ListDetailScreen() {
       isCurrent = false;
     };
     // Of each new reading of the list, which can have other words and as many.
-  }, [dictDb, counts]);
+  }, [dictDb, counts, removals]);
 
   // Web only: restore scroll position from cache after hydration
   const hasItems = items.length > 0;
@@ -356,6 +364,7 @@ function ListDetailScreen() {
   }, [hasItems]);
 
   useEffect(() => {
+    if (removingRef.current > 0) return;
     let isCurrent = true;
     if (totalCount > 0 && list) {
       updateStudyCount(() => isCurrent);
@@ -376,6 +385,7 @@ function ListDetailScreen() {
     recount,
     visits,
     lastSyncAt,
+    removals,
   ]);
 
   /** Shows what it finds only while `isCurrent`: a later count may be done sooner. */
@@ -712,13 +722,18 @@ function ListDetailScreen() {
     if (!allRowsRef.current.some(isItem)) return;
 
     const db = getUserDrizzle(userDb);
+    removingRef.current++;
     try {
       if (item.kind === "kanji") await removeKanjiFromList(db, item.kanji.literal, id);
       else await removeEntryFromList(db, item.entry.id, id);
     } finally {
+      removingRef.current--;
       markDirty();
-      // A load already under way may have read the word, so another replaces it.
-      loadEntriesFresh(true);
+      if (removingRef.current === 0) {
+        noteRemoved();
+        // A load already under way may have read the word, so another replaces it.
+        loadEntriesFresh(true);
+      }
     }
 
     // A second tap may have got here first.
@@ -732,7 +747,7 @@ function ListDetailScreen() {
     const others = (i: ListItem) => listItemKey(i) !== listItemKey(item);
     setItems((prev) => prev.filter(others));
     setSearchResults((prev) => prev && prev.filter(others));
-    if (searchRef.current.trim()) runSearch(searchRef.current);
+    if (removingRef.current === 0 && searchRef.current.trim()) runSearch(searchRef.current);
   }
 
   const renderItem = useCallback(
