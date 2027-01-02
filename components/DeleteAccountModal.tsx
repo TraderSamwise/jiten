@@ -70,7 +70,7 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
           `Your account ${isEmptied ? "and its cloud data were" : "was"} deleted, but the data on this device could not be cleared: ${reasonOf(err)}${isEmptied ? "" : "\n\nThe server now deletes its data in the cloud by itself."}`,
         );
       throw new Error(
-        `Your account was not deleted: ${reasonOf(err)}\n\nYour data may no longer be in the cloud, but it is still on this device. Please try again. Otherwise the next sync uploads it again.`,
+        `Your account was not deleted: ${reasonOf(err)}\n\nYour data may no longer be in the cloud, but it is still on this device. Please try again. If you keep the account, your data is uploaded if it is missing there.`,
       );
     }
     return isEmptied;
