@@ -108,20 +108,23 @@ async function main() {
 
   const currentVersion = detectVersion(db);
   console.log(`Current dictionary version: ${currentVersion}`);
-  console.log(`Target version: ${DICT_VERSION}`);
 
   // Ensure dict_meta table exists with current version
   setVersion(db, currentVersion);
 
-  if (currentVersion >= DICT_VERSION) {
+  // The next one to publish can be ahead of what the app needs.
+  const migrations = await loadMigrations();
+  const target = Math.max(DICT_VERSION, ...migrations.map((m) => m.version));
+  console.log(`Target version: ${target}`);
+
+  if (currentVersion >= target) {
     console.log("\n✅ Already up to date.");
     db.close();
-    updateManifestAndMini(DICT_VERSION);
+    updateManifestAndMini(currentVersion);
     return;
   }
 
-  const migrations = await loadMigrations();
-  const pending = migrations.filter((m) => m.version > currentVersion && m.version <= DICT_VERSION);
+  const pending = migrations.filter((m) => m.version > currentVersion);
 
   if (pending.length === 0) {
     console.log("\n⚠️  No migration files found for pending versions.");
@@ -143,8 +146,8 @@ async function main() {
   db.exec("VACUUM");
   db.close();
 
-  updateManifestAndMini(DICT_VERSION);
-  console.log(`✅ Dictionary migrated to v${DICT_VERSION}`);
+  updateManifestAndMini(target);
+  console.log(`✅ Dictionary migrated to v${target}`);
   console.log(`   Manifest updated at ${MANIFEST_PATH}`);
 }
 

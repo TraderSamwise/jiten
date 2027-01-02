@@ -17,12 +17,18 @@ import Database from "better-sqlite3";
 import WordNet from "node-wordnet";
 import wordnetDb from "wordnet-db";
 import { downloadFile, CACHE_DIR, ASSETS_DIR } from "./lib/download";
+import {
+  COUNTER_CSV_PATH,
+  insertCounterReadings,
+  readCounterCsv,
+  readCounterMeanings,
+} from "./lib/counter-readings";
+import { nextExtendedVersion, setExtendedVersion } from "./lib/extended-version";
 import { loadNameFrequencies } from "./lib/name-frequency";
 
 const DICT_DB_PATH = path.join(ASSETS_DIR, "dictionary.db");
 const EXT_DB_PATH = path.join(ASSETS_DIR, "dictionary-extended.db");
 const MANIFEST_PATH = path.join(ASSETS_DIR, "dict-manifest.json");
-const COUNTER_CSV_PATH = path.resolve(__dirname, "../../jiten-data/counter-readings.csv");
 
 // ─── Schema ───
 
@@ -324,90 +330,18 @@ async function insertNames(db: InstanceType<typeof Database>): Promise<number> {
   return data.words.length;
 }
 
-// ─── Counter Readings ───
-
-/** Parse a CSV line respecting quoted fields */
-function parseCsvLine(line: string): string[] {
-  const fields: string[] = [];
-  let current = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"' && line[i + 1] === '"') {
-        current += '"';
-        i++;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        current += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      fields.push(current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  fields.push(current);
-  return fields;
-}
-
-function insertCounterReadings(db: InstanceType<typeof Database>): number {
-  console.log("\n=== Building counter readings ===\n");
-
-  if (!fs.existsSync(COUNTER_CSV_PATH)) {
-    throw new Error(
-      `counter-readings.csv not found at ${COUNTER_CSV_PATH}. Clone jiten-data next to jiten.`,
-    );
-  }
-
-  const csv = fs.readFileSync(COUNTER_CSV_PATH, "utf-8").replace(/\r/g, "");
-  const lines = csv.split("\n").filter((l) => l.trim());
-  const header = parseCsvLine(lines[0]);
-  const verifiedIdx = header.indexOf("verified_reading");
-  const rows = lines.slice(1);
-
-  console.log(`  ${rows.length} readings from CSV`);
-
-  const insert = db.prepare(
-    `INSERT INTO counter_readings
-      (counter_id, counter_kanji, counter_reading, counter_gloss, number, number_kanji, combined_kanji, reading)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-
-  const insertMany = db.transaction((csvRows: string[]) => {
-    for (const row of csvRows) {
-      const cols = parseCsvLine(row);
-      const verifiedReading = cols[verifiedIdx];
-      if (!verifiedReading) continue;
-
-      insert.run(
-        parseInt(cols[0], 10), // counter_id
-        cols[1], // counter_kanji
-        cols[2], // counter_reading
-        cols[3], // counter_gloss
-        cols[4], // number
-        cols[5], // number_kanji
-        cols[6], // combined_kanji
-        verifiedReading,
-      );
-    }
-  });
-
-  insertMany(rows);
-  console.log(`  ${rows.length} counter readings inserted`);
-
-  return rows.length;
-}
-
 // ─── Main ───
 
 async function main() {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.mkdirSync(ASSETS_DIR, { recursive: true });
+
+  if (!fs.existsSync(MANIFEST_PATH)) {
+    throw new Error(`dict-manifest.json not found at ${MANIFEST_PATH}`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
+  const counters = readCounterCsv(COUNTER_CSV_PATH, readCounterMeanings(DICT_DB_PATH));
+  const version = nextExtendedVersion(EXT_DB_PATH, manifest.extended?.version);
 
   // Remove old files if they exist
   if (fs.existsSync(EXT_DB_PATH)) fs.unlinkSync(EXT_DB_PATH);
@@ -419,20 +353,9 @@ async function main() {
 
   const synonymCount = await insertSynonyms(db);
   const nameCount = await insertNames(db);
-  const counterCount = insertCounterReadings(db);
+  insertCounterReadings(db, counters);
 
-  // Write version metadata.
-  //
-  // Bumped to 4 for the name_freq column. The published manifest was already
-  // at 3 while this constant still said 2, so a rebuild would have shipped a
-  // downgrade; it is now the single source again. There is no client-side
-  // migration for the extended DB — isExtendedReady() compares this against
-  // the stored ext-db-version and re-downloads the whole file.
-  const version = 4;
-  db.prepare("INSERT OR REPLACE INTO ext_meta (key, value) VALUES (?, ?)").run(
-    "version",
-    String(version),
-  );
+  setExtendedVersion(db, version);
 
   // Build indexes
   buildIndexes(db);
@@ -446,14 +369,11 @@ async function main() {
 
   const dbSize = fs.statSync(EXT_DB_PATH).size;
   console.log(`\n  Written: ${EXT_DB_PATH} (${(dbSize / 1024 / 1024).toFixed(1)} MB)`);
-  console.log(`  ${synonymCount} synonyms, ${nameCount} names, ${counterCount} counter readings`);
+  console.log(
+    `  ${synonymCount} synonyms, ${nameCount} names, ${counters.length} counter readings`,
+  );
 
   // Update manifest
-  if (!fs.existsSync(MANIFEST_PATH)) {
-    throw new Error(`dict-manifest.json not found at ${MANIFEST_PATH}`);
-  }
-  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
-
   manifest.extended = {
     version,
     sizeBytes: dbSize,

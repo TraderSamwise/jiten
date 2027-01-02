@@ -1,0 +1,87 @@
+set,latest_place,jmdict_id,word,reason
+numbers,101,1160790,一,Counting
+numbers,101,1461140,二,Counting
+numbers,101,1579350,三,Counting
+numbers,101,1579470,四,Counting
+numbers,101,1268060,五,Counting
+numbers,101,1585310,六,Counting
+numbers,101,1319210,七,Counting
+numbers,101,1583090,八,Counting
+numbers,101,1578150,九,Counting
+numbers,101,1579840,十,Counting
+numbers,101,1488000,百,Counting
+numbers,101,1388740,千,Counting
+numbers,101,1584460,万,Counting
+weekdays,151,1255890,月曜日,The days of the week
+weekdays,151,1194290,火曜日,The days of the week
+weekdays,151,1372190,水曜日,The days of the week
+weekdays,151,1534890,木曜日,The days of the week
+weekdays,151,1243320,金曜日,The days of the week
+weekdays,151,1445590,土曜日,The days of the week
+weekdays,151,1464900,日曜日,The days of the week
+months,201,1162120,一月,The months of the year
+months,201,1461560,二月,The months of the year
+months,201,1300250,三月,The months of the year
+months,201,1307180,四月,The months of the year
+months,201,1268170,五月,The months of the year
+months,201,1561330,六月,The months of the year
+months,201,1319280,七月,The months of the year
+months,201,1476730,八月,The months of the year
+months,201,1243660,九月,The months of the year
+months,201,1334570,十月,The months of the year
+months,201,1334480,十一月,The months of the year
+months,201,1334910,十二月,The months of the year
+this,,1582920,この,Pointing at a thing by its noun
+this,,1006830,その,Pointing at a thing by its noun
+this,,1000420,あの,Pointing at a thing by its noun
+this,,1920240,どの,Pointing at a thing by its noun
+this one,,1628530,これ,Pointing at a thing
+this one,,1006970,それ,Pointing at a thing
+this one,,1000580,あれ,Pointing at a thing
+this one,,1009290,どれ,Pointing at a thing
+here,,1288810,ここ,Pointing at a place
+here,,1006670,そこ,Pointing at a place
+here,,1000320,あそこ,Pointing at a place
+here,,1577140,どこ,Pointing at a place
+greetings,21,1612820,おはよう,The first words of every course
+greetings,21,1002340,おはようございます,The first words of every course
+greetings,21,1289400,こんにちは,The first words of every course
+greetings,21,1289480,こんばんは,The first words of every course
+greetings,21,1291050,さようなら,The first words of every course
+greetings,21,2154810,さよなら,The first words of every course
+greetings,21,1612680,おやすみ,The first words of every course
+greetings,21,1001780,おやすみなさい,The first words of every course
+greetings,21,1586820,ありがとう,The first words of every course
+greetings,21,1541040,ありがとうございます,The first words of every course
+greetings,21,2845468,ありがとうございました,The first words of every course
+greetings,21,1612720,どうもありがとう,The first words of every course
+greetings,21,1009000,どうも,The first words of every course
+greetings,21,1009030,どういたしまして,The first words of every course
+greetings,21,1295060,すみません,The first words of every course
+greetings,21,1270670,ごめん,The first words of every course
+greetings,21,1625780,はじめまして,The first words of every course
+greetings,21,1001720,お願いします,The first words of every course
+greetings,21,1001730,お願いいたします,The first words of every course
+greetings,21,1184270,ください,The first words of every course
+greetings,21,2133750,よろしくお願いします,The first words of every course
+greetings,21,1410800,いただきます,The first words of every course
+greetings,21,1270520,ごちそうさま,The first words of every course
+greetings,21,1005080,ごちそうさまでした,The first words of every course
+greetings,21,1000920,いらっしゃい,The first words of every course
+greetings,21,1000930,いらっしゃいませ,The first words of every course
+more greetings,101,2020140,行ってきます,What people say at home and at the door and on occasions
+more greetings,101,2088750,行ってらっしゃい,What people say at home and at the door and on occasions
+more greetings,101,1538960,ただいま,What people say at home and at the door and on occasions
+more greetings,101,1612780,お帰り,What people say at home and at the door and on occasions
+more greetings,101,1001740,お帰りなさい,What people say at home and at the door and on occasions
+more greetings,101,2276200,失礼します,What people say at home and at the door and on occasions
+more greetings,101,1320240,失礼しました,What people say at home and at the door and on occasions
+more greetings,101,2025400,またね,What people say at home and at the door and on occasions
+more greetings,101,2222180,お久しぶり,What people say at home and at the door and on occasions
+more greetings,101,1012550,もしもし,What people say at home and at the door and on occasions
+more greetings,101,1013100,ようこそ,What people say at home and at the door and on occasions
+more greetings,101,1002790,かしこまりました,What people say at home and at the door and on occasions
+more greetings,101,1270700,おめでとう,What people say at home and at the door and on occasions
+more greetings,101,1001540,おめでとうございます,What people say at home and at the door and on occasions
+more greetings,101,1002410,お誕生日おめでとうございます,What people say at home and at the door and on occasions
+more greetings,101,1532270,あけましておめでとうございます,What people say at home and at the door and on occasions

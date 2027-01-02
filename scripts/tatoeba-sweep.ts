@@ -14,11 +14,11 @@
  */
 import Database from "better-sqlite3";
 import { readFileSync, writeFileSync } from "fs";
-import { join } from "path";
 
 import type { ReaderSqlDb } from "../packages/japanese-reader/src/backend";
 import { smartLookupWithOffset } from "../packages/japanese-reader/src/lookup";
 import { DICT_DB_PATH, EXT_DB_PATH } from "../test/dictionary-db";
+import { entriesMeantIn, indexedSentences, piecesOf, readTatoeba } from "./lib/tatoeba";
 
 /** What the reader sends of the text before a tap and from it on (reader-webview/src/index.ts). */
 const BEFORE = 15;
@@ -45,22 +45,6 @@ function sample<T>(items: T[], count: number, seed: number): T[] {
   return picked.slice(0, count);
 }
 
-function readSentences(dir: string): { text: string; index: string }[] {
-  const rows = (file: string) =>
-    readFileSync(join(dir, file), "utf8")
-      .split("\n")
-      .map((line) => line.split("\t"));
-  const texts = new Map(rows("jpn_sentences.tsv").map(([id, , text]) => [id, text]));
-  const sentences = new Map<string, { id: number; text: string; index: string }>();
-  for (const [id, , index] of rows("jpn_indices.csv")) {
-    const text = texts.get(id);
-    if (text && index && !sentences.has(text)) {
-      sentences.set(text, { id: Number(id), text: text.trim(), index });
-    }
-  }
-  return [...sentences.values()].sort((a, b) => a.id - b.id);
-}
-
 async function sweep() {
   const [folder, out] = [arg("--sentences"), arg("--out")];
   if (!folder || !out) throw new Error("Give --sentences <dir> and --out <file>.");
@@ -72,46 +56,23 @@ async function sweep() {
       (db.prepare(sql).get(...p) as T) ?? null,
   });
   const [dictDb, extDb] = [wrap(dict), wrap(ext)];
-  const ids = (sql: string, ...params: string[]) =>
-    dict
-      .prepare(sql)
-      .pluck()
-      .all(...params) as number[];
-
-  /** The entries that an index word such as 為る(する){した} can mean. */
-  const meant = (word: string, reading?: string): number[] => {
-    if (reading?.startsWith("#")) return [Number(reading.slice(1))];
-    const written = reading
-      ? ids(
-          "SELECT entry_id FROM kanji WHERE text = ? AND entry_id IN (SELECT entry_id FROM kana WHERE text = ?)",
-          word,
-          reading,
-        )
-      : ids("SELECT entry_id FROM kanji WHERE text = ?", word);
-    if (written.length > 0) return written;
-    const heard = ids("SELECT entry_id FROM kana WHERE text = ?", word);
-    const kanaOnly = heard.filter(
-      (id) => ids(`SELECT id FROM kanji WHERE entry_id = ${id}`).length === 0,
-    );
-    return kanaOnly.length > 0 ? kanaOnly : heard;
-  };
+  const meant = entriesMeantIn(dict);
 
   const [shard, shards] = arg("--shard", "0/1").split("/").map(Number);
   const picked = sample(
-    readSentences(folder),
+    [...indexedSentences(...readTatoeba(folder))].sort((a, b) => Number(a.id) - Number(b.id)),
     Number(arg("--count", "2000")),
     Number(arg("--seed", "185")),
   );
   const rows: string[] = [];
   for (const { text, index } of picked.filter((_, n) => n % shards === shard)) {
     let from = 0;
-    for (const piece of index.trim().split(/ +/)) {
-      const [, word, reading, form = word] =
-        /^([^([{~|]+)(?:\|\d+)?(?:\(([^)]*)\))?(?:\[\d+\])?(?:\{([^}]*)\})?/.exec(piece) ?? [];
+    for (const piece of piecesOf(index)) {
+      const { form } = piece;
       const start = form ? text.indexOf(form, from) : -1;
       if (start < 0) continue;
       from = start + form.length;
-      const right = meant(word, reading);
+      const right = meant(piece);
       if (right.length === 0) continue;
       for (let at = start; at < from; at++) {
         // The end of the sentence before, as on a page.
@@ -128,9 +89,12 @@ async function sweep() {
           : "nothing";
         const verdict = entry && right.includes(entry.id) ? "right" : "wrong";
         rows.push(
-          [`${text.slice(0, at)}[${text[at]}]${text.slice(at + 1)}`, piece, verdict, answer].join(
-            "\t",
-          ),
+          [
+            `${text.slice(0, at)}[${text[at]}]${text.slice(at + 1)}`,
+            piece.raw,
+            verdict,
+            answer,
+          ].join("\t"),
         );
       }
     }

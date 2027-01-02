@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { Redirect } from "expo-router";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { LoadFailed } from "@/components/LoadFailed";
 import { useDatabase } from "@/db/provider";
@@ -51,8 +52,8 @@ function AfterPreparing({
 }) {
   const deletions = useBuiltInListsStore((s) => s.deletions);
   const [openedAt, setOpenedAt] = useState<number | null>(null);
-  // An open page keeps the words it has, also if a refresh from the cloud wants them made anew:
-  // a study session goes by the ids of their rows.
+  // An open page stays as it is, also if a refresh from the cloud wants the lists looked through:
+  // it would make room for "Preparing" meanwhile, and a study session in it would be lost.
   const isOpen = openedAt === deletions;
   const lists = useBuiltInLists(!isOpen);
   const hasWords = useListsStore((s) => s.lists.some((l) => l.id === id && !!l.entryCount));
@@ -65,7 +66,7 @@ function AfterPreparing({
   if (canOpen || isOpen) return children;
   const preparing = (
     <View className="flex-1 items-center justify-center bg-background">
-      <PreparingLists {...lists} />
+      {lacksCourse ? <CourseNotReady /> : <PreparingLists {...lists} />}
     </View>
   );
   if (hasHeader) return preparing;

@@ -13,6 +13,7 @@ import {
   Check,
   Star,
   Volume2,
+  VolumeX,
   RotateCcw,
   ArrowRight,
   ListPlus,
@@ -37,6 +38,7 @@ import {
   CloudBackup,
   Download,
   ExternalLink,
+  Undo2,
 } from "lucide-react-native";
 
 // Map className → style with color extraction so NativeWind
@@ -55,6 +57,7 @@ const icons = [
   Check,
   Star,
   Volume2,
+  VolumeX,
   RotateCcw,
   ArrowRight,
   ListPlus,
@@ -79,6 +82,7 @@ const icons = [
   CloudBackup,
   Download,
   ExternalLink,
+  Undo2,
 ];
 
 for (const icon of icons) {
@@ -104,6 +108,7 @@ export {
   Check,
   Star,
   Volume2,
+  VolumeX,
   RotateCcw,
   ArrowRight,
   ListPlus,
@@ -128,4 +133,5 @@ export {
   CloudBackup,
   Download,
   ExternalLink,
+  Undo2,
 };

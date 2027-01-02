@@ -1,10 +1,13 @@
 import React from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DialogBackground, DialogTitle } from "@/components/ui/dialog";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Check, Trash2, X } from "@/lib/icons";
+import { COLUMN_WIDTHS, useIsTablet } from "@/lib/use-container-width";
+import { cn } from "@/lib/utils";
 import type { FuriganaReadingCandidate } from "@tradersamwise/jiten-reader-react-native";
 
 export interface FuriganaPinSheetProps {
@@ -55,6 +58,7 @@ export function FuriganaPinSheet({
   onClose,
 }: FuriganaPinSheetProps) {
   const insets = useSafeAreaInsets();
+  const isTablet = useIsTablet();
 
   return (
     <Modal
@@ -66,8 +70,14 @@ export function FuriganaPinSheet({
     >
       <View className="flex-1 justify-end">
         <View
-          style={{ paddingBottom: insets.bottom + 8 }}
-          className="z-10 max-h-[70%] rounded-t-2xl border-t border-border bg-background"
+          style={{
+            paddingBottom: insets.bottom + 8,
+            ...(isTablet && { maxWidth: COLUMN_WIDTHS.form, width: "100%", alignSelf: "center" }),
+          }}
+          className={cn(
+            "z-10 max-h-[70%] rounded-t-2xl border-t border-border bg-background",
+            isTablet && "border-x",
+          )}
         >
           {/* A header, not a row. The rows below are a reading with its detail
               under it on a plain background; this is a grab handle, a section
@@ -84,7 +94,7 @@ export function FuriganaPinSheet({
                   {run}
                 </Text>
               </View>
-              <Pressable onPress={onClose} hitSlop={8} className="p-1">
+              <Pressable onPress={onClose} hitSlop={8} className="p-1" accessibilityLabel="Close">
                 <X size={18} className="text-muted-foreground" />
               </Pressable>
             </View>
@@ -116,6 +126,7 @@ export function FuriganaPinSheet({
                   <Pressable
                     key={candidate.reading}
                     onPress={() => onChoose(candidate.reading)}
+                    selected={isActive}
                     className={`flex-row items-center gap-3 border-b border-border/50 px-4 py-3 ${
                       isActive ? "bg-primary/10" : ""
                     }`}
@@ -146,6 +157,7 @@ export function FuriganaPinSheet({
           <View className="border-t border-border">
             <Pressable
               onPress={() => onChoose("")}
+              selected={pinnedReading === ""}
               className={`flex-row items-center gap-3 px-4 py-3 ${
                 pinnedReading === "" ? "bg-primary/10" : ""
               }`}

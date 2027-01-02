@@ -1,12 +1,16 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DueCardsSection } from "@/components/DueCardsSection";
+import type { WrappedUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
-import { useListsStore } from "@/stores/lists";
-import { confirm } from "@/lib/confirm";
+import { isElsewhereError } from "@/db/web-lock";
+import { getUserDrizzle } from "@/db/drizzle";
+import { alert, confirm } from "@/lib/confirm";
+import { resetPlace } from "@/lib/study-place";
 import { useSync } from "@/db/sync-provider";
 import type { FlashcardMode } from "@/db/types";
 
@@ -14,7 +18,7 @@ import type { FlashcardMode } from "@/db/types";
 function describeReset(mode: FlashcardMode): string {
   const reset =
     mode === "add_order"
-      ? "This list starts again from its first word."
+      ? "This list starts again from its first card."
       : "The schedule of this list's cards is reset, so every card goes back to new.";
   return `${reset} Your practice history stays, and with it your streak, past sessions and leeches.\n\nThis cannot be undone.`;
 }
@@ -36,13 +40,8 @@ export function StudyStatisticsModal({
 }: StudyStatisticsModalProps) {
   const userDb = useUserDb();
   const { markDirty } = useSync();
-  const updateList = useListsStore((s) => s.updateList);
 
-  async function handleClear() {
-    const ok = await confirm("Reset Progress", describeReset(flashcardMode));
-    if (!ok) return;
-    if (!userDb) return;
-
+  async function reset(userDb: WrappedUserDb) {
     if (flashcardMode === "simple_srs") {
       const now = new Date().toISOString();
       await userDb.runAsync(
@@ -62,12 +61,22 @@ export function StudyStatisticsModal({
         [now, now, listId],
       );
     } else {
-      const now = new Date().toISOString();
-      await userDb.runAsync("UPDATE lists SET study_position = 0, updated_at = ? WHERE id = ?", [
-        now,
-        listId,
-      ]);
-      updateList(listId, { studyPosition: 0, updatedAt: now });
+      await resetPlace(getUserDrizzle(userDb), listId);
+    }
+  }
+
+  async function handleClear() {
+    const ok = await confirm("Reset Progress", describeReset(flashcardMode));
+    if (!ok) return;
+    if (!userDb) return;
+
+    try {
+      await reset(userDb);
+    } catch (err) {
+      if (isElsewhereError(err)) return; // the user is told of that already
+      console.error("could not reset the progress:", err);
+      alert("Progress not reset", "The progress could not be reset. Please try again.");
+      return;
     }
 
     markDirty();
@@ -87,7 +96,7 @@ export function StudyStatisticsModal({
             onPress={handleClear}
             className="flex-1 items-center justify-center rounded-lg border border-red-500 py-2"
           >
-            <Text className="text-sm font-medium text-red-500">Reset Progress</Text>
+            <Text className="text-sm font-medium text-destructive">Reset Progress</Text>
           </Pressable>
         </View>
       }

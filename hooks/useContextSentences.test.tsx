@@ -17,12 +17,12 @@ vi.mock("@/lib/context-sentences", async () => {
 const { useContextSentences, toPlayableEntries } = await import("./useContextSentences");
 const { AiQuotaError, AiUnusableResponseError } = await import("@/lib/ai-errors");
 
-function entry(id: number, kanji: string | null, kana: string): DictEntry {
+function entry(id: number, kanji: string | null, kana: string, misc?: string): DictEntry {
   return {
     id,
     kanji: kanji ? [{ text: kanji, tags: [] }] : [],
     kana: [{ text: kana, tags: [] }],
-    senses: [{ glosses: [{ lang: "eng", text: "gloss" }], partOfSpeech: ["n"] }],
+    senses: [{ glosses: [{ lang: "eng", text: "gloss" }], partOfSpeech: ["n"], misc }],
     pitchAccents: [],
   } as unknown as DictEntry;
 }
@@ -55,6 +55,13 @@ describe("toPlayableEntries", () => {
     expect(playable.map((e) => e.id)).toEqual([1]);
   });
 
+  it("drops words that are usually in kana, and keeps those with only a later meaning so", () => {
+    const later = entry(2, "時", "とき");
+    later.senses.push({ ...later.senses[0], misc: "uk" });
+    const playable = toPlayableEntries([entry(1, "為る", "する", "uk"), later]);
+    expect(playable.map((e) => e.id)).toEqual([2]);
+  });
+
   it("ignores search-only kanji forms", () => {
     const hidden = entry(3, null, "ほん");
     hidden.kanji = [{ text: "本", tags: ["sK"] }] as DictEntry["kanji"];
@@ -81,6 +88,16 @@ describe("useContextSentences", () => {
     expect(result.current.rounds[0].entry.id).toBe(1);
     expect(result.current.rounds[0].sentence.targetReading).toBe("たべる");
     expect(result.current.hasMore).toBe(false);
+  });
+
+  it("never asks the AI about a word in kana", async () => {
+    apiMocks.requestContextSentences.mockResolvedValue({ items: [] });
+    const { result } = renderSentences();
+    await act(async () => {
+      await result.current.start([entry(1, "為る", "する", "uk"), entries[1]]);
+    });
+    const [{ words }] = apiMocks.requestContextSentences.mock.calls[0];
+    expect(words).toMatchObject([{ word: "飲む", reading: "のむ" }]);
   });
 
   it("asks for two words with one spelling apart, and gives each its own sentence", async () => {
@@ -167,7 +184,7 @@ describe("useContextSentences", () => {
 
     // Quota errors skip the retry — one attempt only
     expect(apiMocks.requestContextSentences).toHaveBeenCalledTimes(1);
-    expect(result.current.quotaExhausted).toBe(true);
+    expect(result.current.hasMore).toBe(false);
   });
 
   it("does not retry an unusable response — quota is already spent on it", async () => {

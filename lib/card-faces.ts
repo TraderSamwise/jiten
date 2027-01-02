@@ -1,4 +1,9 @@
-import type { CardFace, DictEntry, KanjiCharacter } from "@/db/types";
+import { toHiragana, toKatakana } from "wanakana";
+import type { CardFace, DictEntry, KanjiCharacter, PitchAccent } from "@/db/types";
+import { withoutDots } from "@/lib/japanese-surface";
+import { isCrudeSense, markOfSense } from "@/lib/sense-tags";
+import { getTargetReading } from "@/lib/typing-utils";
+import { spellingOf, type SpelledEntry } from "@/lib/word-spelling";
 
 /**
  * What a flashcard shows, and in what order. Lives here rather than inside the
@@ -69,6 +74,53 @@ export function shownFaces(
   return [fallbacks.find(canRender) ?? "kanji"];
 }
 
+/** What a card shows: its front, and turned over the front again above the line and the answer below it. */
+export interface CardSides {
+  front: CardFace[];
+  above: CardFace[];
+  below: CardFace[];
+}
+
+/**
+ * The sides of the card of a word. In a word in kana the faces "kanji" and "kana" are the same text: it stands on each
+ * side once, turned over with its pitch, and what the front has said already is no answer.
+ */
+export function sidesOfWord(entry: SpelledEntry, front: CardFace[], back: CardFace[]): CardSides {
+  if (!spellingOf(entry).isKana) return { front, above: front, below: back };
+  const once = (faces: CardFace[]) => [
+    ...new Set(faces.map((face): CardFace => (face === "kanji" ? "kana" : face))),
+  ];
+  const above = once(front);
+  const below = once(back).filter((face) => !above.includes(face));
+  return {
+    front: front.includes("kana") ? front.filter((face) => face !== "kanji") : front,
+    above,
+    // With nothing new to say the meaning is the answer, unless the front has asked with it.
+    below: below.length > 0 ? below : above.includes("english") ? once(back) : ["english"],
+  };
+}
+
+/**
+ * The sides of a card whose reading is typed. A face that shows the reading is no question: the others ask, or else the
+ * meaning. Asked without its kanji a card has the reading in its answer. A word without a meaning keeps its front.
+ */
+export function typedSidesOfWord(entry: DictEntry, front: CardFace[], back: CardFace[]): CardSides {
+  const isAnswer = (face: CardFace) =>
+    face === "kana" || (face === "kanji" && spellingOf(entry).isKana);
+  const others = front.filter((face) => !isAnswer(face));
+  if (others.includes("kanji") && others.length === front.length)
+    return sidesOfWord(entry, front, back);
+  if (others.length === 0 && getFaceText(entry, "english") === "")
+    return sidesOfWord(entry, front, back);
+  const asked: CardFace[] = others.length > 0 ? others : ["english"];
+  const answer = sortFaces([...new Set<CardFace>([...front, ...back, "kana"])]);
+  return sidesOfWord(
+    entry,
+    asked,
+    answer.filter((face) => !asked.includes(face)),
+  );
+}
+
 /** The faces to show: the keyword is the course's, and without it the meaning stands there. */
 export function withoutKeyword(faces: CardFace[]): CardFace[] {
   return [...new Set(faces.map((face) => (face === "keyword" ? "english" : face)))];
@@ -82,19 +134,43 @@ export function resolveKeywordFace(
   return userKeyword?.trim() || heisigKeyword?.trim() || "";
 }
 
+/** How a reading sounds, however it is written: エッセイ is エッセー, シー・エム is シーエム and ぼーっと is ぼうっと. */
+const soundOf = (reading: string) =>
+  toHiragana(toKatakana(withoutDots(reading)))
+    .replace(/([えけせてねへめれげぜでべぺぇ])い/g, "$1え")
+    .replace(/([おこそとのほもよろごぞどぼぽょぉ])う/g, "$1お");
+
+/** The accent of the reading a card shows, in its letters. Never that of another reading: グアム has only ガム's. */
+export function accentOf(entry: DictEntry): PitchAccent | null {
+  const reading = getTargetReading(entry);
+  const accent =
+    entry.pitchAccents.find((one) => one.reading === reading) ??
+    entry.pitchAccents.find((one) => soundOf(one.reading) === soundOf(reading));
+  // The accent is counted in the sounds, and a dot is none.
+  return accent ? { ...accent, reading: withoutDots(reading) } : null;
+}
+
+/** The senses a card asks for: 犬 is not learned as "loser; asshole". The page of the word has them all. */
+const sensesToLearn = ({ senses }: DictEntry) => {
+  const firstPlain = senses.findIndex(({ misc }) => !markOfSense(misc));
+  return senses.filter(({ misc }, i) => firstPlain === -1 || i < firstPlain || !isCrudeSense(misc));
+};
+
 export function getFaceText(entry: DictEntry, face: CardFace): string {
   switch (face) {
     case "kanji":
-      return entry.kanji[0]?.text ?? entry.kana[0]?.text ?? "";
+      return spellingOf(entry).text;
     case "kana":
-      return entry.kana[0]?.text ?? "";
+      return getTargetReading(entry);
     case "english": {
       const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
-      const parts = entry.senses.map((sense, i) => {
+      const senses = sensesToLearn(entry);
+      const parts = senses.map((sense, i) => {
         const glosses = sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text);
         if (glosses.length === 0) return null;
-        const text = glosses.join(", ");
-        return entry.senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
+        // The mark first, as the end of a long meaning is cut off.
+        const text = `${markOfSense(sense.misc)} ${glosses.join(", ")}`.trim();
+        return senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
       });
       return parts.filter(Boolean).join(" ");
     }
@@ -119,4 +195,57 @@ export function getKanjiFaceText(kanji: KanjiCharacter, face: CardFace): string 
     case "mnemonic":
       return "";
   }
+}
+
+/** Of the text on the back of a flashcard. */
+export const BACK_FONT_SIZES: Record<CardFace, number> = {
+  kanji: 28,
+  kana: 22,
+  english: 18,
+  mnemonic: 28,
+  keyword: 22,
+};
+export const backLineHeight = (face: CardFace) => Math.round(BACK_FONT_SIZES[face] * 1.3);
+
+const BORDERS = 2;
+/** Above and below, in the card. */
+const PADDINGS = 32;
+/** Between two faces on the same side of the line. */
+const FACE_GAP = 4;
+/** The line between question and answer, `h-px` with `mt-6` and `mb-4`. */
+const lineBetween = (rem: number) => 1 + 2.5 * rem;
+
+interface MeaningRoom {
+  question: CardFace[];
+  answer: CardFace[];
+  /** Of the card. */
+  height: number;
+  fontScale: number;
+  /** Of NativeWind, which is less on phones. */
+  rem: number;
+  isTablet: boolean;
+}
+
+/** In the answer on a phone, of text in its usual size. */
+const LINES = 4;
+
+/** The most lines that a meaning can have on the back, by the side it is on. The back scrolls. */
+export function linesOfMeaning(card: MeaningRoom) {
+  const { question, answer, fontScale } = card;
+  const faces = [...question, ...answer];
+  const gaps = Math.max(0, question.length - 1) + Math.max(0, answer.length - 1);
+  let room = card.height - BORDERS - lineBetween(card.rem) - gaps * FACE_GAP;
+  for (const face of faces)
+    if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
+  const linesIn = (height: number) =>
+    Math.max(1, Math.floor(height / (backLineHeight("english") * fontScale)));
+  // Nobody knows how long a story is.
+  const hasStory = faces.includes("mnemonic");
+  // With larger text a line holds less, so that the same meaning has more of them.
+  const least = Math.ceil(LINES * Math.max(1, fontScale));
+  return {
+    inAnswer: card.isTablet && !hasStory ? Math.max(least, linesIn(room - PADDINGS)) : least,
+    // So that the answer below is in view. All that can be seen, into the padding.
+    inQuestion: hasStory ? undefined : linesIn(room),
+  };
 }

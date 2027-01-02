@@ -4,7 +4,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DICT_DB_PATH, hasDictDb } from "../../test/dictionary-db";
 import { parseCsvLine } from "./jlpt";
-import { setKanjiJlptLevels } from "./kanji-jlpt";
+import { readWordLevels, setKanjiJlptLevels, setKanjiListLevels } from "./kanji-jlpt";
 
 const SCHEMA = `
   CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
@@ -111,5 +111,104 @@ describe.skipIf(!hasDictDb)("the JLPT levels of the kanji in the dictionary, wit
       "SELECT jlpt_level FROM kanji_characters WHERE grade BETWEEN 1 AND 8",
     );
     expect(jouyou.pluck().all()).not.toContain(null);
+  });
+});
+
+describe("the level that a kanji is listed by", () => {
+  const listLevels = () =>
+    Object.fromEntries(
+      db.prepare("SELECT literal, jlpt_list_level FROM kanji_characters").raw().all() as [
+        string,
+        number | null,
+      ][],
+    );
+  /** Each word with its level, whether it is common, and its spellings, rare ones in brackets. */
+  function setLevels(words: [number, 0 | 1, ...string[]][]) {
+    const spelling = db.prepare("INSERT INTO kanji VALUES (?, ?, ?)");
+    words.forEach(([, common, ...texts], i) => {
+      db.prepare("INSERT INTO entries VALUES (?, ?, 1)").run(i, common);
+      for (const text of texts)
+        spelling.run(i, text.replace(/[()]/g, ""), text.startsWith("(") ? 0 : 1);
+    });
+    setKanjiListLevels(db, new Map(words.map(([level], i) => [i, level])));
+  }
+  function addKanji(literals: string, old: number | null, grade: number | null = 8) {
+    const insert = db.prepare("INSERT INTO kanji_characters VALUES (?, ?, 1, 4, ?)");
+    for (const literal of literals) insert.run(literal, grade, old);
+  }
+  beforeEach(() => db.exec("ALTER TABLE kanji_characters ADD COLUMN jlpt_old INTEGER"));
+
+  it("is that of the old test, but for its level 2, whatever the words", () => {
+    addKanji("日", 4);
+    addKanji("英", 3);
+    addKanji("傘", 1);
+    setLevels([[5, 1, "英語", "傘"]]);
+    expect(listLevels()).toEqual({ 日: 5, 英: 4, 傘: 1 });
+  });
+
+  it.each([2, null])("comes from the words for one of old level %s", (old) => {
+    addKanji("机辺余湾", old);
+    setLevels([
+      [5, 1, "机"],
+      [3, 1, "辺"],
+      [3, 1, "近辺"],
+      [4, 1, "周辺"],
+      [3, 1, "辺り"],
+      [3, 1, "余分"],
+      [3, 1, "余計", "余慶"],
+      [4, 1, "余る"],
+      [2, 1, "湾"],
+    ]);
+    expect(listLevels()).toEqual({ 机: 3, 辺: 3, 余: 2, 湾: old === 2 ? 2 : 1 });
+  });
+
+  it("does not come from a rare word or spelling", () => {
+    addKanji("牙嬉", null);
+    setLevels([
+      [5, 1, "(西班牙語)"],
+      [5, 0, "嬉しい"],
+    ]);
+    expect(listLevels()).toEqual({ 牙: 1, 嬉: 1 });
+  });
+
+  it("is only for jouyou kanji", () => {
+    addKanji("嬉", null, null);
+    addKanji("彦", 1, 9);
+    setLevels([[5, 1, "嬉しい", "彦"]]);
+    expect(listLevels()).toEqual({ 嬉: null, 彦: null });
+  });
+
+  it("leaves the level by words as it is, and can be set again", () => {
+    addKanji("日", 4);
+    setLevels([]);
+    setKanjiListLevels(db, new Map());
+    expect(db.prepare("SELECT * FROM kanji_characters").all()).toEqual([
+      {
+        literal: "日",
+        grade: 8,
+        frequency_rank: 1,
+        jlpt_level: 4,
+        jlpt_old: 4,
+        jlpt_list_level: 5,
+      },
+    ]);
+  });
+
+  it.skipIf(!hasDictDb)("makes lists of the usual sizes", () => {
+    db.exec(`DROP TABLE kanji_characters; ATTACH '${DICT_DB_PATH}' AS built;
+      INSERT INTO entries SELECT id, common, NULL FROM built.entries WHERE common;
+      INSERT INTO kanji SELECT entry_id, text, common FROM built.kanji;
+      CREATE TABLE kanji_characters AS SELECT literal, grade, jlpt_old FROM built.kanji_characters;
+      DETACH built;`);
+    setKanjiListLevels(db, readWordLevels());
+    const sizes = db.prepare(`SELECT jlpt_list_level, count(*) FROM kanji_characters
+      WHERE jlpt_list_level IS NOT NULL GROUP BY 1 ORDER BY 1 DESC`);
+    expect(sizes.raw().all()).toEqual([
+      [5, 103],
+      [4, 181],
+      [3, 436],
+      [2, 362],
+      [1, 1054],
+    ]);
   });
 });

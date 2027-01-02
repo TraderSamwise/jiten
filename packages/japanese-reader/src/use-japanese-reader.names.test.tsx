@@ -107,9 +107,13 @@ const NAMES: [string, string, number | null, string?][] = [
   ["仙台市", "せんだいし", null, "place"],
   ["呉市", "くれし", null, "place"],
   ["一市", "かずいち", null, "given"],
+  ["城太", "しろぶと", null],
+  ["城太", "じょうた", null, "unclass"],
   ["養老", "ようろう", null, "place"],
   ["養老川", "ようろうがわ", null, "place"],
 ];
+
+const READ_ON: Record<string, string[]> = { 城: ["ジョウ"], 太: ["タ"] };
 
 const wrap = (db: Database.Database): ReaderSqlDb => ({
   getAllAsync: async <T,>(sql: string, params: unknown[] = []) =>
@@ -137,18 +141,23 @@ function databases() {
   });
   const kanji = new Set([...WORDS, ...NAMES].flatMap(([spelling]) => [...String(spelling)]));
   for (const literal of kanji)
-    dict.prepare("INSERT INTO kanji_characters VALUES (?, '[]', '[]', '[]', 5)").run(literal);
+    dict
+      .prepare("INSERT INTO kanji_characters VALUES (?, ?, '[]', '[]', 5)")
+      .run(literal, JSON.stringify(READ_ON[literal] ?? []));
   const ext = new Database(":memory:");
   ext.exec(`
     CREATE TABLE names (
-      kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT, name_freq INTEGER
+      id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT,
+      name_freq INTEGER
     );
     CREATE TABLE counter_readings (
       counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
     );
   `);
   for (const [kanji, kana, seen, type = "surname"] of NAMES)
-    ext.prepare("INSERT INTO names VALUES (?, ?, ?, '', 'person', ?)").run(kanji, kana, type, seen);
+    ext
+      .prepare("INSERT INTO names VALUES (NULL, ?, ?, ?, '', 'person', ?)")
+      .run(kanji, kana, type, seen);
   return { dictDb: wrap(dict), extendedDb: wrap(ext) };
 }
 
@@ -204,6 +213,8 @@ describe("the furigana of names in the reader", () => {
     ["今出は", "今出 いまで"],
     ["純吉さんは", "純吉 じゅんきち"],
     ["颯太って誰", "颯太 そうた"],
+    // The person and not the surname しろぶと, which would give way before って.
+    ["城太って誰", "城太 じょうた"],
     ["悠人達は", "悠人 ゆうと"],
     // 部長 cuts 中部, so that is no word here.
     ["田中部長は", "田中 たなか, 部長 ぶちょう"],

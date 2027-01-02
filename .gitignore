@@ -65,6 +65,9 @@ assets/dictionary-mini.db-wal
 assets/dictionary-strokes.db
 assets/dictionary-strokes.db-shm
 assets/dictionary-strokes.db-wal
+assets/dictionary-course.db
+assets/dictionary-course.db-shm
+assets/dictionary-course.db-wal
 assets/dictionary-extended.db
 assets/dictionary-extended.db-shm
 assets/dictionary-extended.db-wal

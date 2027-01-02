@@ -1,5 +1,11 @@
-import { decodeHtmlEntities } from "@tradersamwise/jiten-reader-core";
-import { REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
+import { aozoraTitle, decodeHtmlEntities, parseStoredBook } from "@tradersamwise/jiten-reader-core";
+import {
+  HAS_SYNCED,
+  IS_DELETION_SENT,
+  REMOVED_BOOK,
+  REMOVED_BOOK_KEY,
+  UNSENT_REMOVAL,
+} from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -197,36 +203,170 @@ export async function addDownloaded(
   return copy;
 }
 
+/** 本 for 本 (1), as a browser names a file that it has downloaded before. */
+const withoutNumber = (title: string) => title.replace(/ ?\(\d+\)$/, "");
+const titleIn = (titles: string[]) => `title IN (${titles.map(() => "?").join(",")})`;
+
+/**
+ * The imported book that came here without its text, as from a backup or a sync, and that this is
+ * most likely the text of. Builds have counted a text differently, so its length need only be
+ * about the same, but not for 本 (2), which can be another volume. None if two are as likely.
+ */
+async function findWithoutText(
+  db: WrappedUserDb,
+  { titles, bases, author }: { titles: string[]; bases: string[]; author: string },
+  rawContent: string,
+  tried: string[],
+) {
+  const all = [...titles, ...bases];
+  const found = await startsEdit(
+    db.getAllAsync<{ id: string; title: string; author: string; saved: 0 | 1; length: number }>(
+      `SELECT id, title, author, saved, total_chars AS length FROM books
+       WHERE source = 'import' AND ${titleIn(all)} AND raw_content IS NULL AND deleted_at IS NULL`,
+      all,
+    ),
+  );
+  const books = found.filter(
+    (book) => !tried.includes(book.id) && (!book.author || book.author === author),
+  );
+  if (books.length === 0) return;
+  const { totalChars } = parseStoredBook("import", rawContent);
+  const offBy = ({ length }: { length: number }) => Math.abs(length - totalChars);
+  const named = books.filter((book) => titles.includes(book.title));
+  const alike = named.filter((book) => book.length > 0 && offBy(book) <= totalChars / 10);
+  const [book, next] =
+    named.length === 0
+      ? books.filter((book) => offBy(book) === 0)
+      : alike.length > 0
+        ? alike.sort((a, b) => offBy(a) - offBy(b))
+        : // Never opened, or not since places were counted.
+          named.filter(({ length }) => length === 0);
+  if (!book || (next && offBy(next) === offBy(book))) return;
+  return { ...book, isSameLength: offBy(book) === 0 };
+}
+
+const giveText = async (db: WrappedUserDb, id: string, rawContent: string) =>
+  (
+    await db.runAsync(
+      "UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL",
+      [rawContent, id],
+    )
+  ).changes > 0;
+
 /**
  * Store an imported file, or put the book it already is back in the library, with
  * the place that was reached in it. Returns its id. Another text under the same
  * name is another book.
+ *
+ * A text of Aozora's has the title and the author it begins with, as they are not shown in it.
+ * One that was imported under the name of its file keeps that, and is known by it.
+ *
+ * With an account, `textOf` gets the text that the cloud has of a book. One that came without its
+ * text gets that, as other devices have the same place in it, and else the file's.
  */
 export async function addImported(
   db: WrappedUserDb,
-  title: string,
+  fileName: string,
   rawContent: string,
+  textOf?: (id: string) => Promise<string | null>,
+  /** Books that could not be given the text. */
+  tried: string[] = [],
 ): Promise<string> {
-  const known = await startsEdit(
-    db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
-      `SELECT id, saved FROM books
-       WHERE source = 'import' AND title = ? AND raw_content = ? AND deleted_at IS NULL
-       ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
-      [title, rawContent],
-    ),
-  );
-  if (known) {
-    if (!known.saved) await setBookSaved(db, known.id, 1);
-    return known.id;
+  const ownName = fileName.replace(/\.txt$/i, "");
+  // A Mac writes が as two characters.
+  const name = ownName.normalize("NFC").trim() || "Imported Book";
+  const { title, author } = aozoraTitle(rawContent) ?? { title: name, author: "" };
+  const titles = [title, name, ownName, name.normalize("NFD")];
+  const findText = (names: string[]) =>
+    startsEdit(
+      db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
+        `SELECT id, saved FROM books
+         WHERE source = 'import' AND ${titleIn(names)} AND raw_content = ? AND deleted_at IS NULL
+         ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
+        [...names, rawContent],
+      ),
+    );
+  const open = async ({ id, saved }: { id: string; saved: 0 | 1 }) => {
+    if (!saved) await setBookSaved(db, id, 1);
+    return id;
+  };
+
+  const known = await findText(titles);
+  if (known) return open(known);
+  const bases = titles.map(withoutNumber);
+  const first = await findText(bases);
+  // Of 本 (1) a book 本 that lacks the text counts only if none has it.
+  const names = { titles, bases: first ? [] : bases, author };
+  const book = await findWithoutText(db, names, rawContent, tried);
+  if (book) {
+    const inCloud =
+      textOf && (await withLimit(textOf(book.id), CLOUD_LIMIT_MS).catch(() => undefined));
+    // Without an answer it is only sure of a text that is as long as the one that was read.
+    const isSure = !textOf || inCloud !== undefined || book.isSameLength;
+    if (isSure) {
+      const isGiven = await giveText(db, book.id, inCloud || rawContent);
+      if (isGiven && (!inCloud || inCloud === rawContent)) {
+        return open(book);
+      }
+      // It has another text by now, or is deleted.
+      return addImported(db, fileName, rawContent, textOf, [...tried, book.id]);
+    }
   }
+
+  if (first) return open(first);
+
   const id = generateId();
   const now = new Date().toISOString();
   await db.runAsync(
     `INSERT OR IGNORE INTO books (id, title, author, source, raw_content, created_at, updated_at)
-     VALUES (?, ?, '', 'import', ?, ?, ?)`,
-    [id, title, rawContent, now, now],
+     VALUES (?, ?, ?, 'import', ?, ?, ?)`,
+    [id, title, author, rawContent, now, now],
   );
   return id;
+}
+
+/**
+ * Marks it as deleted, for the other devices to hear. Its text goes at once if this device does not
+ * tell the cloud of it, and else later, see "The text of a deleted book" in docs/ARCHITECTURE.md.
+ */
+export async function deleteBook(db: WrappedUserDb, bookId: string) {
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE books SET deleted_at = ?, updated_at = ?,
+       raw_content = CASE WHEN ${IS_DELETION_SENT} THEN raw_content END
+     WHERE id = ?`,
+    [now, now, bookId],
+  );
+}
+
+/** What to tell the reader of a book that is here without its text, or null if there is none. */
+export async function describeMissingText(
+  db: WrappedUserDb,
+  bookId: string,
+  { canSync, hasSyosetu }: { canSync: boolean; hasSyosetu: boolean },
+): Promise<string | null> {
+  const book = await db.getFirstAsync<{ title: string; source: string; hasTwin: 0 | 1 }>(
+    `SELECT title, source, EXISTS (
+       SELECT 1 FROM books twin WHERE twin.title = books.title AND twin.source = books.source
+         AND twin.raw_content IS NOT NULL AND twin.deleted_at IS NULL) AS hasTwin
+     FROM books WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL`,
+    [bookId],
+  );
+  if (!book) return null;
+  const missing = `The text of “${book.title}” is not on this device.`;
+  const again = {
+    import: "import its file again.",
+    article: "open the page again and share it to Jiten.",
+    aozora: "download it again.",
+    syosetu: hasSyosetu && "download it again.",
+  }[book.source];
+  const sync = canSync ? " The next sync brings it if another device has sent it." : "";
+  if (book.source === "import" && book.hasTwin)
+    return `${missing}${sync} Your library has another book of that name. If that is not the same, import the file again.`;
+  if (!again) return missing + sync;
+  return canSync
+    ? `${missing}${sync} Otherwise, ${again}`
+    : `${missing} ${again[0].toUpperCase()}${again.slice(1)}`;
 }
 
 /** Put a book in the library, or take it out and leave it among the recent ones. */
@@ -236,7 +376,7 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
     await db.runAsync(
       `INSERT OR IGNORE INTO sync_meta (key, value)
        SELECT ? || id, '1' FROM books WHERE id = ? AND saved = 1
-         AND EXISTS (SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`,
+         AND ${HAS_SYNCED}`,
       [REMOVED_BOOK_KEY, bookId],
     );
   }
@@ -250,28 +390,51 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
 /** When a book was added, or last opened if that was later. */
 const LAST_USED = "MAX(created_at, COALESCE(last_read_at, ''))";
 
-/** Drop unsaved books and articles that were last used before `cutoff`. */
-export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
+const MOST_UNSAVED = 10;
+type Kind = "books" | "articles";
+
+/** The unsaved ones beyond the `most` that were last used. Articles have a cap of their own. */
+const beyond = (kind: Kind, most: number, lastUsed = LAST_USED) => {
+  const unsaved = `saved = 0 AND deleted_at IS NULL
+     AND source ${kind === "articles" ? "=" : "!="} 'article'`;
+  return `${unsaved}
+     AND NOT ${UNSENT_REMOVAL}
+     AND id NOT IN (SELECT id FROM books WHERE ${unsaved} ORDER BY ${lastUsed} DESC LIMIT ${most})`;
+};
+const idsIn = (ids: string[]) => `id IN (${ids.map(() => "?").join(",")})`;
+
+/** Those that have to make room for one more. */
+export const findPushedOut = (db: WrappedUserDb, kind: Kind) =>
+  db.getAllAsync<{ id: string; title: string }>(
+    `SELECT id, title FROM books WHERE ${beyond(kind, MOST_UNSAVED - 1)}`,
+  );
+
+/**
+ * Drop all but the ten unsaved books last used and `spared`. With `only`, which the user was told
+ * of, no others.
+ */
+export async function capUnsaved(
+  db: WrappedUserDb,
+  kind: Kind,
+  spared: string[] = [],
+  only?: string[],
+) {
   await db.runAsync(
-    `DELETE FROM books WHERE saved = 0 AND ${LAST_USED} < ?
-     AND deleted_at IS NULL AND NOT ${UNSENT_REMOVAL}`,
-    [cutoff],
+    `DELETE FROM books WHERE ${beyond(kind, MOST_UNSAVED)}
+     AND NOT ${idsIn(spared)}${only ? ` AND ${idsIn(only)}` : ""}`,
+    [...spared, ...(only ?? [])],
   );
 }
 
-/** Drop all but the ten unsaved books last used and `spared`. Articles have a cap of their own. */
-export async function capUnsaved(
-  db: WrappedUserDb,
-  kind: "books" | "articles",
-  spared: string[] = [],
-) {
-  const unsaved = `saved = 0 AND deleted_at IS NULL
-     AND source ${kind === "articles" ? "=" : "!="} 'article'`;
-  await db.runAsync(
-    `DELETE FROM books WHERE ${unsaved}
-     AND NOT ${UNSENT_REMOVAL}
-     AND id NOT IN (SELECT id FROM books WHERE ${unsaved} ORDER BY ${LAST_USED} DESC LIMIT 10)
-     AND id NOT IN (${spared.map(() => "?").join(",")})`,
-    spared,
-  );
+/**
+ * A sync brings all that another device took out of its library, whatever the number. Of these the
+ * ones beyond ten go, and no others: a preview is on this device alone, and may be half read. To
+ * take one out counts as using it, or it could go the moment after.
+ */
+export async function capRemoved(db: WrappedUserDb) {
+  for (const kind of ["books", "articles"] as const)
+    await db.runAsync(
+      `DELETE FROM books
+       WHERE ${beyond(kind, MOST_UNSAVED, `MAX(${LAST_USED}, updated_at)`)} AND ${REMOVED_BOOK}`,
+    );
 }

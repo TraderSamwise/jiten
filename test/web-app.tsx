@@ -21,6 +21,8 @@ const PAGES = [
   "lists/study",
   "lists/context-game",
   "learn/study",
+  "dictionary/name/[id]",
+  "reader/name/[id]",
   "reader/[bookId]",
   "reader/browse",
   "reader/browse-syosetu",
@@ -37,6 +39,9 @@ import { useSearchStore } from "@/stores/search";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
+import { LeaveAuthScreen } from "@/components/LeaveAuthScreen";
+import { useAuth } from "@/lib/auth";
+import * as Start from "@/app/index";
 import * as SignUp from "@/app/sign-up";
 import * as Tabs from "@/app/(tabs)/_layout";
 import * as Dictionary from "@/app/(tabs)/dictionary/_layout";
@@ -75,11 +80,19 @@ function Root() {
   useEffect(() => setHasFonts(true), []);
   const [mount, setMount] = useState(0);
   window.mountHistoryAgain = () => setMount(mount + 1);
-  return hasFonts && <><BrowserHistory key={mount} /><Stack /></>;
+  // As the app does, which builds its pages anew for another account.
+  const { userId } = useAuth();
+  return hasFonts && (
+    <>
+      <BrowserHistory key={mount} />
+      <React.Fragment key={userId}><Stack /><LeaveAuthScreen /></React.Fragment>
+    </>
+  );
 }
 const modules = {
   "./_layout.tsx": { default: Root, unstable_settings: { initialRouteName: "(tabs)" } },
-  "./sign-in.tsx": { default: Page },
+  "./index.tsx": Start,
+  "./sign-in.tsx": { default: () => <><h1>The sign-in</h1><Page /></> },
   "./sign-up.tsx": SignUp,
   "./(tabs)/_layout.tsx": Tabs,
   "./(tabs)/dictionary/_layout.tsx": Dictionary,
@@ -99,11 +112,26 @@ createRoot(document.getElementById("root")).render(<ExpoRoot context={context} /
 
 /** What surrounds the pages in the app. */
 export const STUBS: Record<string, string> = {
-  "@/db/user-provider": `export const useUserDb = () => null;`,
-  "@/db/provider": `export const useDatabase = () => ({ extendedDb: null });`,
-  "@/lib/auth": `export const withClerk = (Page) => Page;`,
+  "@/db/user-provider": `const db = {}; export const useUserDb = () => db;`,
+  "@/db/provider": `export const useDatabase = () => ({ extendedDb: null, backgroundStatus: [] });`,
+  /** Nobody is signed in until `signIn()`. */
+  "@/lib/auth": `
+    import { useSyncExternalStore } from "react";
+    const listeners = new Set();
+    window.signIn = (user) => { window.user = user; listeners.forEach((tell) => tell()); };
+    const subscribe = (tell) => { listeners.add(tell); return () => listeners.delete(tell); };
+    export const useAuth = () => {
+      const userId = useSyncExternalStore(subscribe, () => window.user ?? null);
+      return { isLoaded: true, isSignedIn: !!userId, userId };
+    };
+    export const useIsSignedOut = () => !useAuth().isSignedIn;
+    export const withClerk = (Page) => Page;`,
+  "@/db/data-owner": `export const hasHadOwner = async () => !!window.hadOwner;`,
   "@/lib/hydrate-user-stores": `export const hydrateUserStores = async () => {};`,
   "@/lib/sentry": `export const captureException = () => {};`,
+  "@/components/LateLibraryNotice": `export const LateLibraryNotice = () => null;`,
+  "@/components/FirstSyncNotice": `export const FirstSyncNotice = () => null;`,
+  "@/components/BackgroundDownloadBanner": `export const BackgroundDownloadBanner = () => null;`,
   "@/components/SyncButton": `export const SyncButton = () => null;`,
   "@/components/ErrorBoundary": `export const ErrorBoundary = ({ error }) => String(error);`,
   "expo-constants": `
@@ -122,7 +150,7 @@ export const STUBS: Record<string, string> = {
   "@/lib/icons": `
     const none = () => null;
     export const ChevronLeft = () => <span>back</span>;
-    export { none as Search, none as BookOpen, none as BookText, none as GraduationCap, none as Settings };`,
+    export { none as Search, none as BookOpen, none as BookText, none as GraduationCap, none as Settings, none as X };`,
   nativewind: `export const useColorScheme = () => ({ colorScheme: "light" });`,
 };
 
@@ -202,6 +230,7 @@ export class WebApp {
     before?: string,
     reloaded?: string[],
     flags: Flag[] = ["rtk"],
+    hadOwner = false,
   ): Promise<WebApp> {
     const script = await bundle();
     const virtualConsole = new VirtualConsole();
@@ -220,7 +249,7 @@ export class WebApp {
       reloaded?.forEach((each, at) => history.pushState({ id: `${at}`, load: 0, at }, "", each));
     }
     callInChromesOrder(dom.window as unknown as Window);
-    (dom.window as any).flags = flags;
+    Object.assign(dom.window, { flags, hadOwner });
     script.runInContext(dom.getInternalVMContext());
     const app = new WebApp(dom);
     for (let i = 0; i < 8 && app.visible("main").length === 0; i++) await app.settle();
@@ -282,6 +311,17 @@ export class WebApp {
     return this.named(name).length > 0;
   }
 
+  /** Everywhere in the page, also where it cannot be seen. */
+  count(button: string): number {
+    const buttons = [...this.dom.window.document.querySelectorAll("button")];
+    return buttons.filter((each) => each.textContent === button).length;
+  }
+
+  /** What the bar says of the page that is on the screen, whatever its address. */
+  get openTab(): string | null | undefined {
+    return this.visible("[aria-selected=true]").at(-1)?.textContent;
+  }
+
   async press(name: string) {
     const button = this.named(name).at(-1);
     if (!button) throw new Error(`No "${name}" on ${this.address}`);
@@ -314,6 +354,12 @@ export class WebApp {
 
   async setFlags(flags: Flag[]) {
     (this.dom.window as any).setFlags(flags);
+    await this.settle();
+  }
+
+  /** Until now the sign-in of this device had expired, if `hadOwner` is given to `open()`. */
+  async signIn() {
+    (this.dom.window as any).signIn("ann");
     await this.settle();
   }
 

@@ -24,12 +24,18 @@ vi.mock("@/components/ui/button", () => ({
   ),
 }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => db }));
+vi.mock("expo-file-system/legacy", () => ({
+  documentDirectory: "",
+  getInfoAsync: async () => ({ exists: true, size: 1 }),
+}));
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { DictUpdateOffer } from "./DictUpdateOffer";
 
 const MB = 1024 * 1024;
-const offer = (version: number) => {
-  const manifest = { version, url: "full", sizeBytes: 114 * MB, miniSizeBytes: 31 * MB };
+const offer = (version: number, audioVersion?: number) => {
+  const sizes = { sizeBytes: 114 * MB, miniSizeBytes: 31 * MB, audioSizeBytes: 189 * MB };
+  const manifest = { version, url: "full", ...sizes, audioVersion };
   return { state: "needs-download", manifest, update: manifest };
 };
 const text = () => document.body.textContent;
@@ -40,10 +46,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("names the size of the file that is fetched", () => {
-  render(<DictUpdateOffer />);
-  fireEvent.click(screen.getByText("Update (31 MB)"));
+it("names the size of all that the update brings, with the audio only if that is newer", async () => {
+  await AsyncStorage.setItem("audio-db-version", "23");
+  const page = render(<DictUpdateOffer />);
+  fireEvent.click(await screen.findByText("Update (114 MB)"));
   expect(db.startDownload).toHaveBeenCalledOnce();
+  db.downloadStatus = offer(28, 24);
+  page.rerender(<DictUpdateOffer />);
+  await screen.findByText("Update (303 MB)");
+  // Without any, it comes by itself.
+  await AsyncStorage.removeItem("audio-db-version");
+  db.downloadStatus = offer(28, 24);
+  page.rerender(<DictUpdateOffer />);
+  await screen.findByText("Update (114 MB)");
 });
 
 it("leaves the start page once it was not wanted, but not the settings, until the next one", () => {

@@ -1044,7 +1044,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1219680,寄る,よる,4,1043,waller
 1363540,真逆,まさか,3,1044,waller
 1485230,飛ばす,とばす,3,1045,waller
-1270670,御免,ごめん,3,1046,audit
+1270670,御免,ごめん,5,1046,audit
 1307630,姉,あね,5,1047,waller
 1411160,貸す,かす,5,1048,waller
 1585310,六,ろく,5,1049,waller
@@ -1178,7 +1178,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1535810,尤も,もっとも,3,1177,waller
 1335210,従う,したがう,3,1178,waller
 1432900,通す,とおす,3,1179,waller
-1586820,有難う,ありがとう,3,1180,waller
+1586820,有難う,ありがとう,5,1180,audit
 1255940,件,けん,3,1181,audit
 1305510,仕様がない,しょうがない,3,1182,audit
 1215330,間違える,まちがえる,4,1183,waller
@@ -1340,7 +1340,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 2067560,兵,へい,2,1339,audit
 2059630,付いてくる,ついてくる,4,1340,audit
 1600400,飲み込む,のみこむ,2,1341,audit
-1295060,済みません,すみません,4,1342,audit
+1295060,済みません,すみません,5,1342,audit
 1583090,八,はち,5,1343,waller
 1155120,以上,いじょう,4,1344,waller
 1391100,染まる,そまる,2,1345,audit
@@ -2020,9 +2020,9 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1089280,,ドレス,3,2019,waller
 1358340,食べ物,たべもの,5,2020,waller
 1180360,押し付ける,おしつける,2,2021,audit
-1541040,有難うございます,ありがとうございます,4,2022,audit
+1541040,有難うございます,ありがとうございます,5,2022,audit
 1351580,証,あかし,1,2023,waller
-1612820,お早う,おはよう,2,2024,waller
+1612820,お早う,おはよう,5,2024,audit
 1481550,犯す,おかす,2,2025,audit
 1320300,室,しつ,2,2026,audit
 1444680,渡る,わたる,5,2027,waller
@@ -2272,7 +2272,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1154120,安定,あんてい,3,2271,waller
 1371200,推測,すいそく,2,2272,audit
 1246440,隅,すみ,4,2273,waller
-1289400,今日は,こんにちは,4,2274,audit
+1289400,今日は,こんにちは,5,2274,audit
 1167650,逸らす,そらす,1,2275,waller
 1529860,無言,むごん,2,2276,audit
 1426480,柱,はしら,2,2277,audit
@@ -2371,7 +2371,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1590770,代わり,かわり,4,2370,waller
 1110800,,フォロー,3,2371,audit
 1238740,驚愕,きょうがく,1,2372,audit
-1001720,お願いします,おねがいします,2,2373,waller
+1001720,お願いします,おねがいします,5,2373,audit
 1610160,対する,たいする,3,2374,waller
 1612030,申し訳ありません,もうしわけありません,3,2375,audit
 2831360,包む,くるむ,2,2376,waller
@@ -2680,7 +2680,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1612640,,あのね,4,2679,audit
 1338850,出口,でぐち,5,2680,waller
 1445740,怒鳴る,どなる,2,2681,waller
-1270700,御目出度う,おめでとう,3,2682,waller
+1270700,御目出度う,おめでとう,4,2682,audit
 1304200,賛成,さんせい,3,2683,waller
 1315130,字,じ,4,2684,waller
 1416260,達成,たっせい,2,2685,audit
@@ -2767,7 +2767,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1123880,釦,ボタン,5,2766,waller
 1225490,疑い,うたがい,3,2767,audit
 1546930,遥か,はるか,1,2768,waller
-1257810,捲る,めくる,3,2769,audit
+1257810,捲る,めくる,4,2769,audit
 1449210,当日,とうじつ,2,2770,waller
 1487320,膝,ひざ,3,2771,waller
 1267740,誇り,ほこり,3,2772,waller
@@ -2936,7 +2936,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1190080,加減,かげん,3,2935,waller
 1340170,出番,でばん,2,2936,audit
 1279730,構成,こうせい,3,2937,waller
-2845468,有難うございました,ありがとうございました,4,2938,audit
+2845468,有難うございました,ありがとうございました,5,2938,audit
 1464700,日本人,にほんじん,5,2939,audit
 1523940,磨く,みがく,5,2940,waller
 1260260,賢い,かしこい,3,2941,waller
@@ -3041,7 +3041,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 2216900,この前,このまえ,4,3040,audit
 1264520,言動,げんどう,2,3041,audit
 1601820,久々,ひさびさ,3,3042,audit
-2133750,よろしくお願いします,よろしくおねがいします,4,3043,audit
+2133750,よろしくお願いします,よろしくおねがいします,5,3043,audit
 1471130,派遣,はけん,2,3044,audit
 1414500,大胆,だいたん,2,3045,audit
 1396240,全滅,ぜんめつ,1,3046,waller
@@ -3216,7 +3216,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1254090,欠片,かけら,2,3215,audit
 1069370,,スタート,2,3216,waller
 1466970,如何に,いかに,1,3217,waller
-1002340,お早うございます,おはようございます,4,3218,audit
+1002340,お早うございます,おはようございます,5,3218,audit
 1272580,交流,こうりゅう,2,3219,waller
 1031600,ＯＫ,オッケー,3,3220,audit
 1497060,敷地,しきち,2,3221,waller
@@ -3320,7 +3320,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 2607690,,よし,3,3319,audit
 1351310,笑い声,わらいごえ,3,3320,audit
 1531060,無礼,ぶれい,1,3321,waller
-1612680,お休み,おやすみ,2,3322,waller
+1612680,お休み,おやすみ,5,3322,audit
 1407050,他国,たこく,3,3323,audit
 1524610,枚,まい,3,3324,audit
 1579100,今朝,けさ,5,3325,waller
@@ -3368,7 +3368,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1007560,些とも,ちっとも,4,3367,waller
 1263810,現代,げんだい,3,3368,waller
 1614810,左腕,さわん,3,3369,audit
-2154810,,さよなら,4,3370,audit
+2154810,,さよなら,5,3370,audit
 1291600,砂糖,さとう,5,3371,waller
 1376240,整備,せいび,2,3372,waller
 1155180,以内,いない,4,3373,waller
@@ -3430,7 +3430,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1421380,地点,ちてん,2,3429,waller
 1116400,,プレイ,3,3430,audit
 1340610,出来上がる,できあがる,2,3431,waller
-1612780,お帰り,おかえり,2,3432,waller
+1612780,お帰り,おかえり,4,3432,audit
 1406660,損,そん,3,3433,waller
 1021680,,イベント,3,3434,audit
 1447040,投げ出す,なげだす,2,3435,audit
@@ -3686,7 +3686,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1450870,頭上,ずじょう,2,3685,audit
 1490160,病,やまい,1,3686,waller
 1854310,体勢,たいせい,2,3687,audit
-1291050,左様なら,さようなら,2,3688,waller
+1291050,左様なら,さようなら,5,3688,audit
 1505800,聞き取る,ききとる,3,3689,audit
 1337390,祝う,いわう,3,3690,waller
 1323350,蛇,へび,3,3691,audit
@@ -3850,7 +3850,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1440710,店主,てんしゅ,2,3849,audit
 2842174,,コート,3,3850,audit
 1309310,思いっきり,おもいっきり,2,3851,waller
-1289480,今晩は,こんばんは,2,3852,waller
+1289480,今晩は,こんばんは,5,3852,audit
 1196170,過剰,かじょう,2,3853,waller
 1540950,有する,ゆうする,1,3854,waller
 1386930,絶頂,ぜっちょう,1,3855,audit
@@ -3986,7 +3986,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1200330,怪物,かいぶつ,2,3985,audit
 1147870,,ロボット,3,3986,audit
 2215120,どこにも無い,どこにもない,4,3987,audit
-1001780,お休みなさい,おやすみなさい,4,3988,audit
+1001780,お休みなさい,おやすみなさい,5,3988,audit
 1012210,忠実,ちゅうじつ,1,3989,waller
 1249930,兄貴,あにき,3,3990,audit
 2134860,如何にもならない,どうにもならない,2,3991,audit
@@ -4536,7 +4536,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1437670,徹底,てってい,3,4535,waller
 1547350,欲求,よっきゅう,3,4536,frequency
 1076010,,タイム,1,4537,waller
-1009030,どう致しまして,どういたしまして,4,4538,audit
+1009030,どう致しまして,どういたしまして,5,4538,audit
 1068870,,スケジュール,2,4539,waller
 1486490,美女,びじょ,3,4540,frequency
 1278810,慌ただしい,あわただしい,2,4541,waller
@@ -5071,7 +5071,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1419440,弾丸,だんがん,3,5070,frequency
 1329340,首都,しゅと,3,5071,waller
 1256140,健気,けなげ,3,5072,frequency
-1270520,ご馳走様,ごちそうさま,2,5073,waller
+1270520,ご馳走様,ごちそうさま,5,5073,audit
 1309050,志,こころざし,1,5074,waller
 1484620,費用,ひよう,3,5075,waller
 1281070,考え直す,かんがえなおす,3,5076,frequency
@@ -5344,7 +5344,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1085420,,トマト,4,5343,audit
 1541740,猶予,ゆうよ,3,5344,frequency
 1557470,礼儀,れいぎ,3,5345,waller
-1625780,初めまして,はじめまして,2,5346,waller
+1625780,初めまして,はじめまして,5,5346,audit
 1472270,拝見,はいけん,4,5347,waller
 1517560,砲,ほう,3,5348,frequency
 1156110,委員会,いいんかい,3,5349,frequency
@@ -5911,7 +5911,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1399290,喪失,そうしつ,3,5910,frequency
 1548500,絡み合う,からみあう,3,5911,frequency
 1357580,職務,しょくむ,1,5912,waller
-2088750,行ってらっしゃい,いってらっしゃい,2,5913,waller
+2088750,行ってらっしゃい,いってらっしゃい,4,5913,audit
 1630260,脅し,おどし,3,5914,frequency
 1514030,保留,ほりゅう,3,5915,frequency
 1253900,欠く,かく,1,5916,waller
@@ -8047,7 +8047,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1003810,草臥れる,くたびれる,2,8046,waller
 1500800,復習,ふくしゅう,4,8047,waller
 1103000,,パワーアップ,2,8048,frequency
-1005080,ご馳走様でした,ごちそうさまでした,4,8049,audit
+1005080,ご馳走様でした,ごちそうさまでした,5,8049,audit
 1417760,単調,たんちょう,1,8050,waller
 1191780,家屋,かおく,2,8051,waller
 1454350,銅貨,どうか,2,8052,frequency
@@ -8100,7 +8100,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1111260,,フラグ,2,8099,frequency
 1053800,,コンプレックス,2,8100,frequency
 1193910,火山,かざん,2,8101,waller
-1001730,お願いいたします,おねがいいたします,3,8102,audit
+1001730,お願いいたします,おねがいいたします,5,8102,audit
 1403060,騒音,そうおん,3,8103,waller
 1582700,日数,にっすう,2,8104,frequency
 1607020,割れ目,われめ,2,8105,frequency
@@ -8482,7 +8482,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1281470,荒っぽい,あらっぽい,1,8481,waller
 1218120,企てる,くわだてる,2,8482,frequency
 1610960,眺め,ながめ,3,8483,waller
-1612720,どうも有難う,どうもありがとう,4,8484,audit
+1612720,どうも有難う,どうもありがとう,5,8484,audit
 1448120,東方,とうほう,2,8485,frequency
 1178340,遠方,えんぽう,1,8486,waller
 1522100,奔走,ほんそう,2,8487,frequency
@@ -9760,7 +9760,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1412360,代用,だいよう,1,9759,waller
 1598700,研ぐ,とぐ,1,9760,waller
 1534560,木の葉,このは,3,9761,audit
-1000930,,いらっしゃいませ,4,9762,audit
+1000930,,いらっしゃいませ,5,9762,audit
 1255110,血圧,けつあつ,2,9763,waller
 1247040,繰る,くる,2,9764,frequency
 1209080,釜,かま,2,9765,waller
@@ -9779,7 +9779,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1229590,汲み取る,くみとる,2,9778,frequency
 1386320,節度,せつど,2,9779,frequency
 1148230,倫敦,ロンドン,3,9780,audit
-1002790,畏まりました,かしこまりました,2,9781,waller
+1002790,畏まりました,かしこまりました,4,9781,audit
 1365370,親睦,しんぼく,2,9782,frequency
 1376360,星座,せいざ,1,9783,waller
 1483300,悲壮,ひそう,2,9784,frequency
@@ -10825,7 +10825,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1560160,露呈,ろてい,2,10824,frequency
 1548230,来賓,らいひん,2,10825,frequency
 1837740,立地,りっち,2,10826,frequency
-1410800,頂きます,いただきます,4,10827,audit
+1410800,頂きます,いただきます,5,10827,audit
 1012630,持て成し,もてなし,2,10828,frequency
 1411270,退ける,のける,2,10829,frequency
 1412910,大きさ,おおきさ,4,10830,audit
@@ -18333,7 +18333,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1084990,,トタン,1,18332,frequency
 1197280,画商,がしょう,1,18333,frequency
 1128120,,マスメディア,1,18334,frequency
-1000920,,いらっしゃい,4,18335,audit
+1000920,,いらっしゃい,5,18335,audit
 1035560,,オリエンテーリング,1,18336,frequency
 1057300,,サブタイトル,1,18337,frequency
 1024190,,インフォメーション,1,18338,waller

@@ -1,5 +1,6 @@
 import React from "react";
 import { View } from "react-native";
+import { readingAsWritten } from "@tradersamwise/jiten-reader-core";
 import { Text } from "@/components/ui/text";
 import { Badge } from "@/components/ui/badge";
 import { PitchAccent } from "@/components/PitchAccent";
@@ -9,6 +10,8 @@ import {
   BOOKMARK_HIGHLIGHT_STYLE,
 } from "@/lib/bookmark-styles";
 import { displayKanjiForSurface } from "@/lib/entry-surface";
+import { formatPartsOfSpeech, markOfSense } from "@/lib/sense-tags";
+import { spellingOf } from "@/lib/word-spelling";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import type { DictEntry } from "@/db/types";
 
@@ -20,6 +23,8 @@ interface EntrySummaryProps {
   rightAccessory?: React.ReactNode;
   /** The text this entry was matched from, so a multi-spelling entry shows the one on the page. */
   surface?: string | null;
+  /** Says which senses are derogatory, vulgar or slang. */
+  showsMarks?: boolean;
 }
 
 export const EntrySummary = React.memo(function EntrySummary({
@@ -29,27 +34,31 @@ export const EntrySummary = React.memo(function EntrySummary({
   inlineMeta,
   rightAccessory,
   surface,
+  showsMarks = false,
 }: EntrySummaryProps) {
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entry.id}`));
   const primaryKanji = displayKanjiForSurface(entry.kanji, surface);
-  const primaryKana = entry.kana[0]?.text;
+  const primaryKana = readingAsWritten(
+    primaryKanji ?? "",
+    entry.kana.map(({ text }) => text),
+  );
   const primaryGloss = entry.senses[0]?.glosses
     .filter((g) => g.lang === "eng")
     .map((g) => g.text)
     .join("; ");
-  const pos = entry.senses[0]?.partOfSpeech?.join(", ");
 
   if (variant === "compact") {
+    const spelling = spellingOf(entry);
     return (
       <View
         className={isBookmarked ? BOOKMARK_HIGHLIGHT_CLASS : undefined}
         style={isBookmarked ? BOOKMARK_HIGHLIGHT_STYLE : undefined}
       >
         <View className="flex-row items-baseline gap-2">
-          {primaryKanji && (
-            <Text className="text-lg font-bold text-foreground">{primaryKanji}</Text>
+          <Text className="text-lg font-bold text-foreground">{spelling.text}</Text>
+          {spelling.beside && (
+            <Text className="text-sm text-muted-foreground">{spelling.beside}</Text>
           )}
-          {primaryKana && <Text className="text-sm text-muted-foreground">{primaryKana}</Text>}
           {primaryGloss && (
             <Text className="flex-1 text-sm text-foreground" numberOfLines={1}>
               {primaryGloss}
@@ -61,9 +70,11 @@ export const EntrySummary = React.memo(function EntrySummary({
   }
 
   // default variant
-  const displayKana = entry.kana.filter(
-    (kana, index, all) => all.findIndex((candidate) => candidate.text === kana.text) === index,
-  );
+  const displayKana = entry.kana
+    .filter(
+      (kana, index, all) => all.findIndex((candidate) => candidate.text === kana.text) === index,
+    )
+    .sort((a, b) => Number(b.text === primaryKana) - Number(a.text === primaryKana));
   const readingRows = displayKana.map((kana) => ({
     kana,
     accents: entry.pitchAccents.filter((pa) => pa.reading === kana.text),
@@ -127,7 +138,9 @@ export const EntrySummary = React.memo(function EntrySummary({
         {rightAccessory ? <View className="shrink-0">{rightAccessory}</View> : null}
       </View>
       {sensesToShow.map((sense, i) => {
-        const sensePos = sense.partOfSpeech?.join(", ");
+        // The mark before the meaning, as the end of a long one is cut off.
+        const mark = showsMarks ? ` ${markOfSense(sense.misc)}` : "";
+        const sensePos = (formatPartsOfSpeech(sense.partOfSpeech).join(", ") + mark).trim();
         const senseGloss = sense.glosses
           .filter((g) => g.lang === "eng")
           .map((g) => g.text)

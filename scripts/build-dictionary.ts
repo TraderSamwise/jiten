@@ -11,43 +11,24 @@ import Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
 import { toRomaji } from "wanakana";
-import { buildKanjiTables } from "./kanji/build-kanji-tables";
+import { buildKanjiTables, loadKanjiSources } from "./kanji/build-kanji-tables";
 import { buildAudioTable } from "./audio/build-audio-table";
 import { DICT_VERSION } from "../db/dict-version";
 import { downloadFile, CACHE_DIR as SHARED_CACHE_DIR } from "./lib/download";
-import { downloadJlptCsvs, loadJlptVocab, JLPT_LEVELS } from "./lib/jlpt";
+import { downloadJlptCsvs, loadJlptVocab, readWordList, JLPT_LEVELS } from "./lib/jlpt";
+import { checkWordList, getFromRelease, isCommonWord } from "./lib/jmdict-release";
+import { createEmptyCourseTables } from "./lib/build-course";
 import { buildMiniDb } from "./lib/build-mini";
-import { moveAudioToOwnFile } from "./lib/audio-file";
+import { audioVersionAfter, moveAudioToOwnFile } from "./lib/audio-file";
 
 const KANJIUM_URL =
   "https://raw.githubusercontent.com/mifunetoshiro/kanjium/master/data/source_files/raw/accents.txt";
 
-async function getJmdictUrl(): Promise<string> {
-  console.log("  Resolving latest jmdict-simplified release...");
-  const res = await fetch(
-    "https://api.github.com/repos/scriptin/jmdict-simplified/releases/latest",
-    { headers: { Accept: "application/vnd.github.v3+json" } },
-  );
-  if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
-  const release = (await res.json()) as {
-    assets: { name: string; browser_download_url: string }[];
-  };
-  const asset = release.assets.find(
-    (a) =>
-      a.name.startsWith("jmdict-eng-") &&
-      a.name.endsWith(".json.tgz") &&
-      !a.name.includes("common"),
-  );
-  if (!asset) throw new Error("Could not find jmdict-eng tgz in latest release");
-  console.log(`  Found: ${asset.name}`);
-  return asset.browser_download_url;
-}
-
 const OUT_DIR = path.resolve(__dirname, "..", "assets");
 const DB_PATH = path.join(OUT_DIR, "dictionary.db");
-// Strokes tier version — bump when the strokes DB contents change (e.g. RTK
-// primitive tables) so clients re-download. Mirrors the committed manifest.
-const STROKES_VERSION = 3;
+// Strokes tier version — bump when the strokes DB contents change so clients
+// re-download. Mirrors the published manifest.
+const STROKES_VERSION = 4;
 const CACHE_DIR = SHARED_CACHE_DIR;
 
 /** The last step of dict-migrations/ whose result this build contains; `yarn migrate:dict` runs the rest. */
@@ -87,24 +68,11 @@ interface JMdictData {
   words: JMdictWord[];
 }
 
-async function extractTgz(tgzPath: string, outDir: string): Promise<string> {
-  console.log("  Extracting tgz...");
-  const { execSync } = await import("child_process");
-  fs.mkdirSync(outDir, { recursive: true });
-  execSync(`tar -xzf "${tgzPath}" -C "${outDir}"`, { stdio: "inherit" });
-  // Find the extracted .json file
-  const files = fs
-    .readdirSync(outDir)
-    .filter((f) => f.endsWith(".json") && f.startsWith("jmdict-eng"));
-  if (files.length === 0) throw new Error("No jmdict JSON found after extraction");
-  return path.join(outDir, files[0]);
-}
-
 function computePriority(word: JMdictWord): number {
   // jmdict-simplified strips frequency tags (ichi1, news1, nf01, etc.)
   // and only exposes a boolean `common` flag. We approximate priority using
   // common status + shortest form length (shorter common words are more basic).
-  const isCommon = word.kanji.some((k) => k.common) || word.kana.some((k) => k.common);
+  const isCommon = isCommonWord(word);
   if (!isCommon) return 0;
 
   // Shortest kanji or kana form length (1-char kanji = highest priority)
@@ -142,13 +110,6 @@ function loadPitchAccents(
   return map;
 }
 
-/** build-strokes-primitives.mjs needs it, long after the dictionary has been replaced. */
-async function requireSqlite3(): Promise<void> {
-  const { spawnSync } = await import("child_process");
-  if (spawnSync("sqlite3", ["--version"]).status === 0) return;
-  throw new Error("the `sqlite3` command is not on PATH. Install it first; nothing was changed.");
-}
-
 async function confirmFullBuild(): Promise<void> {
   if (process.argv.includes("--force")) return;
   const readline = await import("readline");
@@ -170,7 +131,6 @@ async function confirmFullBuild(): Promise<void> {
 }
 
 async function main() {
-  await requireSqlite3();
   await confirmFullBuild();
   console.log("Building dictionary database...\n");
 
@@ -179,16 +139,12 @@ async function main() {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
 
   // Download data
-  console.log("1. Downloading JMdict...");
-  const tgzPath = path.join(CACHE_DIR, "jmdict-eng.json.tgz");
-  if (fs.existsSync(tgzPath)) {
-    console.log(`  Using cached: ${path.basename(tgzPath)}`);
-  } else {
-    const jmdictUrl = await getJmdictUrl();
-    await downloadFile(jmdictUrl, tgzPath);
-  }
-
-  const jsonPath = await extractTgz(tgzPath, CACHE_DIR);
+  console.log("1. Loading JMdict...");
+  const jmdictFile = await getFromRelease("jmdict-eng");
+  const jmdict: JMdictData = JSON.parse(fs.readFileSync(jmdictFile, "utf-8"));
+  console.log(`   ${jmdict.words.length} entries loaded`);
+  // Before the dictionary that is there is deleted.
+  checkWordList(jmdict.words, readWordList());
 
   console.log("2. Downloading Kanjium pitch accent data...");
   const pitchPath = path.join(CACHE_DIR, "accents.txt");
@@ -197,11 +153,11 @@ async function main() {
   console.log("2b. Downloading JLPT vocab CSVs...");
   await downloadJlptCsvs();
 
-  // Load data
-  console.log("\n3. Loading JMdict JSON...");
-  const jmdict: JMdictData = JSON.parse(fs.readFileSync(jsonPath, "utf-8"));
-  console.log(`   ${jmdict.words.length} entries loaded`);
+  // Also before the deletion, as it is refused if it is not of the named release.
+  console.log("\n3. Loading kanji sources...");
+  const kanjiSources = await loadKanjiSources();
 
+  // Load data
   console.log("4. Loading pitch accent data...");
   const pitchMap = loadPitchAccents(pitchPath);
   console.log(`   ${pitchMap.size} words with pitch data`);
@@ -283,7 +239,7 @@ async function main() {
   const insertAll = db.transaction(() => {
     for (const word of jmdict.words) {
       const entryId = parseInt(word.id, 10);
-      const isCommon = word.kanji.some((k) => k.common) || word.kana.some((k) => k.common);
+      const isCommon = isCommonWord(word);
       const priority = computePriority(word);
 
       insertEntry.run(entryId, isCommon ? 1 : 0, priority);
@@ -387,7 +343,7 @@ async function main() {
   `);
 
   // Build kanji index (returns stroke data for separate DB)
-  const strokeDataMap = await buildKanjiTables(db);
+  const strokeDataMap = buildKanjiTables(db, kanjiSources);
 
   // Build word audio
   await buildAudioTable(db);
@@ -411,7 +367,7 @@ async function main() {
   console.log("\n20. Splitting audio into separate database...");
   const AUDIO_DB_PATH = path.join(OUT_DIR, "dictionary-audio.db");
   const mainDb = new Database(DB_PATH);
-  moveAudioToOwnFile(mainDb, AUDIO_DB_PATH);
+  const hasNewAudio = moveAudioToOwnFile(mainDb, AUDIO_DB_PATH);
   mainDb.exec("VACUUM");
   mainDb.close();
 
@@ -447,24 +403,13 @@ async function main() {
     }
   });
   insertAllStrokes();
+  // The course has its own file, which a rebuild leaves alone (scripts/build-course.ts).
+  createEmptyCourseTables(strokesDb);
 
   strokesDb.exec("VACUUM");
   strokesDb.close();
 
-  // Fold RTK primitive tables into the strokes tier (single source of truth:
-  // the same script used by `yarn build:strokes-primitives`).
-  const { execFileSync, execSync } = await import("child_process");
-  execFileSync("node", ["scripts/kanji/build-strokes-primitives.mjs"], {
-    stdio: "inherit",
-    env: { ...process.env, STROKES_DB: STROKES_DB_PATH },
-  });
-  // Precompute the RTK keyword->synonym map into the same strokes tier. Must run
-  // BEFORE the statSync below so strokes.sizeBytes counts the synonyms too.
-  execFileSync("node", ["scripts/kanji/build-keyword-synonyms.mjs"], {
-    stdio: "inherit",
-    env: { ...process.env, STROKES_DB: STROKES_DB_PATH },
-  });
-
+  const { execSync } = await import("child_process");
   const strokesStats = fs.statSync(STROKES_DB_PATH);
   console.log(
     `  Strokes DB: ${(strokesStats.size / 1024 / 1024).toFixed(1)} MB (${strokeCount} kanji)`,
@@ -482,12 +427,19 @@ async function main() {
   // Write manifest JSON for on-demand download
   // DB download URLs are derived at runtime from the manifest URL (sibling files)
   const manifestPath = path.join(OUT_DIR, "dict-manifest.json");
+  const before = fs.existsSync(manifestPath)
+    ? JSON.parse(fs.readFileSync(manifestPath, "utf-8"))
+    : { version: DICT_VERSION };
   const manifest = {
     version: LAST_STEP_CONTAINED,
     sizeBytes: coreStats.size,
     compressedSizeBytes: compressedSize,
     miniSizeBytes: miniResult.sizeBytes,
     miniCompressedSizeBytes: miniResult.compressedSizeBytes,
+    audioVersion: audioVersionAfter(
+      { ...before, version: Math.max(DICT_VERSION, before.version) },
+      hasNewAudio,
+    ),
     audioSizeBytes: audioStats.size,
     strokes: {
       version: STROKES_VERSION,
@@ -497,7 +449,7 @@ async function main() {
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   console.log(`Manifest: ${manifestPath}`);
   console.log(
-    `\n⚠️  Not finished: this is version ${LAST_STEP_CONTAINED}. Run \`yarn migrate:dict\` now, it brings it to ${DICT_VERSION}.`,
+    `\n⚠️  Not finished: this is version ${LAST_STEP_CONTAINED}. Run \`yarn migrate:dict\` now, for the steps after it.`,
   );
 }
 

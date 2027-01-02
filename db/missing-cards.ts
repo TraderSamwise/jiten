@@ -1,7 +1,7 @@
-import type * as SQLite from "expo-sqlite";
+import type { Frames } from "./course";
 import type { SrsCardRow } from "./types";
 import type { WrappedUserDb } from "./user-db";
-import { loadUnitFrames } from "./rtk-frames";
+import { unitFrames } from "./rtk-frames";
 import type { CourseProgressRow } from "./rtk-progress";
 import { SRS_CARD_SELECT } from "./srs-card-columns";
 import { cardsIn, singleList, type ListScope } from "@/lib/list-scope";
@@ -101,7 +101,7 @@ async function insertMissingCards(userDb: WrappedUserDb, listId: string, kanji?:
  */
 export async function addCrownedCards(
   userDb: WrappedUserDb,
-  dictDb: SQLite.SQLiteDatabase,
+  frames: Frames,
   progress: Iterable<CourseProgressRow>,
 ): Promise<void> {
   const units = new Map<number, Set<number>>();
@@ -126,9 +126,9 @@ export async function addCrownedCards(
     const listId = lessonListId(unit);
     const without = lacking.get(listId);
     if (!without) continue;
-    const nodes = splitUnitIntoNodes(await loadUnitFrames(dictDb, unit));
+    const nodes = splitUnitIntoNodes(unitFrames(frames, unit));
     const kanji = nodes
-      .flatMap((frames, node) => (crowned.has(node) ? frames : []))
+      .flatMap((own, node) => (crowned.has(node) ? own : []))
       .map((frame) => frame.literal)
       .filter((literal) => without.has(literal));
     // Most of a lesson under way is not crowned yet, and has no card for that reason.
@@ -170,8 +170,13 @@ export async function readLiveCard(
   );
 }
 
-/** Words an FSRS session would show as new, with or without a card yet. */
-export async function countNewWords(userDb: WrappedUserDb, listId: string): Promise<number> {
+/** Words a session of this mode would show as new, with or without a card yet. */
+export async function countNewWords(
+  userDb: WrappedUserDb,
+  listId: string,
+  mode: "srs" | "simple_srs" = "srs",
+): Promise<number> {
+  const isBegun = mode === "srs" ? "state != 0" : "simple_stage IS NOT NULL";
   const words = (await isLessonUnderWay(userDb, listId)) ? "srs_cards" : "list_entries";
   const row = await userDb.getFirstAsync<{ count: number }>(
     `SELECT COUNT(*) AS count FROM (
@@ -179,7 +184,7 @@ export async function countNewWords(userDb: WrappedUserDb, listId: string): Prom
        WHERE list_id = ? AND deleted_at IS NULL
        EXCEPT
        SELECT entry_id, COALESCE(kanji_literal, '') FROM srs_cards
-       WHERE list_id = ? AND deleted_at IS NULL AND state != 0)`,
+       WHERE list_id = ? AND deleted_at IS NULL AND ${isBegun})`,
     [listId, listId],
   );
   return row?.count ?? 0;

@@ -15,14 +15,14 @@ vi.mock("@/lib/fill-blank", async () => {
 
 const { useFillBlankQuestions, buildRound } = await import("./useFillBlankQuestions");
 
-function entry(id: number, kanji: string, kana: string): DictEntry {
+function entry(id: number, kanji: string, kana: string, misc?: string): DictEntry {
   return {
     id,
     common: true,
     jlptLevel: 5,
     kanji: [{ text: kanji, common: true, tags: [] }],
     kana: [{ text: kana, romaji: null, common: true, tags: [] }],
-    senses: [{ partOfSpeech: ["v1"], glosses: [{ lang: "eng", text: "gloss" }] }],
+    senses: [{ partOfSpeech: ["v1"], glosses: [{ lang: "eng", text: "gloss" }], misc }],
     pitchAccents: [],
   } as unknown as DictEntry;
 }
@@ -130,6 +130,40 @@ describe("useFillBlankQuestions", () => {
 
     await waitFor(() => expect(result.current.rounds).toHaveLength(1));
     expect(result.current.rounds[0].entry.id).toBe(1);
+  });
+
+  it("asks for words in kana, and offers them, as they are written", async () => {
+    const words = [
+      entry(6, "為る", "する", "uk"),
+      entry(7, "貰う", "もらう", "uk"),
+      ...entries.slice(1, 3),
+    ];
+    apiMocks.requestFillBlankQuestions.mockResolvedValue({
+      items: [
+        {
+          word: "する",
+          question: {
+            ...questionFor("します", "します"),
+            distractors: [
+              { word: "もらう", surface: "もらいます", reading: "もらいます" },
+              { word: "見る", surface: "見ます", reading: "みます" },
+              { word: "書く", surface: "書きます", reading: "かきます" },
+            ],
+          },
+        },
+      ],
+    });
+    const { result } = renderQuestions();
+    await act(async () => {
+      await result.current.start(words.slice(0, 1), words);
+    });
+    const [request] = apiMocks.requestFillBlankQuestions.mock.calls[0];
+    expect(JSON.stringify(request)).not.toMatch(/為る|貰う/);
+    expect(request.words).toMatchObject([{ word: "する", reading: "する" }]);
+    expect(request.words[0].candidates).toContainEqual(
+      expect.objectContaining({ word: "もらう", reading: "もらう" }),
+    );
+    expect(result.current.rounds[0].entry.id).toBe(6);
   });
 
   it("does not call the API for a batch with too few candidates to choose from", async () => {

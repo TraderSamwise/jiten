@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, TextInput } from "react-native";
+import { Linking, View, TextInput, useWindowDimensions } from "react-native";
 import { useAtom } from "jotai";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,8 @@ import {
   flashcardSwipeAnimationAtom,
   flashcardButtonAnimationAtom,
 } from "@/stores/settings";
-import { alert } from "@/lib/confirm";
-import { requestVoicePermissions } from "@/lib/voice-recognition";
+import { alert, confirm } from "@/lib/confirm";
+import { isVoiceRecognitionAvailable, requestVoicePermissions } from "@/lib/voice-recognition";
 import { useSync } from "@/db/sync-provider";
 import { withoutKeyword } from "@/lib/card-faces";
 import { validSteps } from "@/lib/learning-steps";
@@ -46,24 +46,44 @@ const FACE_OPTIONS: { key: CardFace; label: string }[] = [
   { key: "mnemonic", label: "Mnemonic" },
 ];
 
-const MODE_OPTIONS: { key: FlashcardMode; label: string }[] = [
-  { key: "add_order", label: "Sequential" },
-  { key: "simple_srs", label: "Simple SRS" },
-  { key: "srs", label: "FSRS" },
+const MODE_OPTIONS: { key: FlashcardMode; label: string; about: string }[] = [
+  {
+    key: "add_order",
+    label: "Sequential",
+    about: "Every card once, in the order of the list. Those you miss are asked again.",
+  },
+  {
+    key: "simple_srs",
+    label: "Simple SRS",
+    about: "Cards you know come back later and later, and those you miss come back soon.",
+  },
+  {
+    key: "srs",
+    label: "FSRS",
+    about: "Like Simple SRS, but it works out for each card when you would begin to forget it.",
+  },
 ];
+
+/** Of "Sequential" and of "Normal". On the narrowest phone they fit beside each other so. */
+const MODE_WIDTH = 66;
+const INPUT_WIDTH = 44;
 
 interface ChoiceProps {
   label: string;
   selected: boolean;
   onPress: () => void;
   disabled?: boolean;
+  /** What the longest label beside it needs at the usual size of text. Grown, the row wraps. */
+  minWidth?: number;
   className: string;
 }
 
-function Choice({ label, selected, onPress, disabled, className }: ChoiceProps) {
+function Choice({ label, selected, onPress, disabled, minWidth, className }: ChoiceProps) {
+  const { fontScale } = useWindowDimensions();
   return (
     <Pressable
       onPress={onPress}
+      style={minWidth !== undefined && { minWidth: minWidth * fontScale }}
       selected={selected}
       disabled={disabled}
       className={`items-center rounded-lg border py-2 ${className} ${
@@ -176,7 +196,7 @@ export function FlashcardSettingsModal({
   }
 
   // One number per list: simple SRS takes it for each session, FSRS for the study day.
-  const newLabel = mode === "srs" ? "New words a day" : "New cards per session";
+  const newLabel = mode === "srs" ? "New cards a day" : "New cards per session";
 
   async function handleSave() {
     if (!userDb) return;
@@ -321,17 +341,22 @@ export function FlashcardSettingsModal({
     >
       {/* Mode toggle */}
       <Text className="mt-3 text-sm font-medium text-muted-foreground mb-2">Mode</Text>
-      <View role="group" accessibilityLabel="Mode" className="flex-row gap-2 mb-4">
+      <View role="group" accessibilityLabel="Mode" className="flex-row flex-wrap gap-2 mb-2">
         {MODE_OPTIONS.map(({ key, label }) => (
           <Choice
             key={key}
             label={label}
             selected={mode === key}
             onPress={() => setMode(key)}
+            minWidth={MODE_WIDTH}
             className="flex-1"
           />
         ))}
       </View>
+
+      <Text className="mb-4 text-xs text-muted-foreground">
+        {MODE_OPTIONS.find(({ key }) => key === mode)?.about}
+      </Text>
 
       {/* Learning steps (FSRS only) */}
       {mode === "srs" && (
@@ -342,8 +367,7 @@ export function FlashcardSettingsModal({
             value={learningStepsText}
             onChangeText={setLearningStepsText}
             placeholder="1m, 10m"
-            placeholderTextColor="#999"
-            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground mb-3"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground mb-3 placeholder:text-muted-foreground"
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -353,8 +377,7 @@ export function FlashcardSettingsModal({
             value={relearningStepsText}
             onChangeText={setRelearningStepsText}
             placeholder="10m"
-            placeholderTextColor="#999"
-            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -369,18 +392,24 @@ export function FlashcardSettingsModal({
             value={newPerSessionText}
             onChangeText={setNewPerSessionText}
             placeholder={String(DEFAULT_NEW_PER_SESSION)}
-            placeholderTextColor="#999"
             keyboardType="number-pad"
-            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
             autoCapitalize="none"
             autoCorrect={false}
           />
           <Text className="text-xs text-muted-foreground mt-2">
             {mode === "srs"
-              ? "With nine in ten right, each new word a day means about eight reviews a day after a year."
+              ? "With nine in ten right, each new card a day means about eight reviews a day after a year."
               : "Each new card costs about ten reviews a day once it settles in."}
           </Text>
         </View>
+      )}
+
+      {mode !== "add_order" && (
+        <Text className="mb-4 text-xs text-muted-foreground">
+          Hold &quot;Pass&quot; to rate a card as Easy.
+          {mode === "srs" && " Learned cards have a button for it."}
+        </Text>
       )}
 
       {/* Front faces */}
@@ -459,32 +488,40 @@ export function FlashcardSettingsModal({
 
       {/* Input mode */}
       <Text className="text-sm font-medium text-muted-foreground mb-2">Input mode</Text>
-      <View role="group" accessibilityLabel="Input mode" className="flex-row gap-2 mb-1">
+      <View role="group" accessibilityLabel="Input mode" className="flex-row flex-wrap gap-2 mb-1">
         <Choice
           label="Normal"
           selected={inputMode === "normal"}
+          minWidth={INPUT_WIDTH}
           onPress={() => setInputMode("normal")}
           className="flex-1"
         />
         <Choice
           label="Voice"
           selected={inputMode === "voice"}
+          minWidth={INPUT_WIDTH}
           onPress={async () => {
-            const granted = await requestVoicePermissions();
-            if (granted) {
-              setInputMode("voice");
-            } else {
-              alert(
-                "Permission Required",
-                "Microphone and speech recognition permissions are needed for voice mode.",
+            if (!isVoiceRecognitionAvailable())
+              return alert("Voice does not work here", "You need the Jiten app for it.");
+            if (await requestVoicePermissions()) return setInputMode("voice");
+            const wantsSettings = await confirm(
+              "Voice is not allowed yet",
+              "With Voice you say the answer, so Jiten needs the microphone and speech recognition. Allow what is off in the settings, then choose Voice again.\n\nOpen the settings now?",
+            );
+            if (wantsSettings)
+              await Linking.openSettings().catch(() =>
+                alert(
+                  "The settings did not open",
+                  "Please open them yourself, and find Jiten there.",
+                ),
               );
-            }
           }}
           className="flex-1"
         />
         <Choice
           label="Typing"
           selected={inputMode === "typing"}
+          minWidth={INPUT_WIDTH}
           onPress={() => setInputMode("typing")}
           className="flex-1"
         />
@@ -493,16 +530,23 @@ export function FlashcardSettingsModal({
           <Choice
             label="Cloze"
             selected={inputMode === "cloze"}
+            minWidth={INPUT_WIDTH}
             onPress={() => setInputMode("cloze")}
             disabled={!hasKanjiEntries}
             className="flex-1"
           />
         )}
       </View>
+      {inputMode === "typing" ? (
+        <Text className="mb-1 text-xs text-muted-foreground">
+          You type the reading of a word. If the front would show it, the card asks with the kanji
+          or the meaning instead.
+        </Text>
+      ) : null}
       {inputMode === "cloze" ? (
         <Text className="mb-1 text-xs text-muted-foreground">
-          Kanji cards are asked as your own mnemonic with the keyword blanked. A frame you have not
-          written a story for is asked as usual.
+          A kanji card shows your own story, and you fill in its keyword. A kanji without a story is
+          asked as usual.
         </Text>
       ) : null}
     </Dialog>

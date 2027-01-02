@@ -25,7 +25,8 @@ import { getUserDrizzle } from "./drizzle";
 import { dropSpareCards } from "./missing-cards";
 import { moveCardsInCloud } from "./moved-cards";
 import { sync } from "./sync-engine";
-import { DATA_OWNER_KEY, resetLocalUserData } from "./sync-helpers";
+import { resetLocalUserData } from "./sync-helpers";
+import { DATA_OWNER_KEY } from "./sync-local";
 import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY, shifted } from "./sync-local";
 import { queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
@@ -55,6 +56,9 @@ vi.mock("expo-sqlite", () => ({
   },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: mocks.notifyDbError }));
+vi.mock("expo-file-system");
+vi.mock("@/components/CoverApp", () => ({ CoverApp: ({ children }: any) => children }));
+vi.mock("expo-file-system/legacy");
 vi.mock("@/components/DbRecoveryScreen", () => ({
   setRecoveryDb: vi.fn(),
   DbRecoveryScreen: () => null,

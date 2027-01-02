@@ -5,7 +5,6 @@ import { MnemonicText } from "@/components/MnemonicText";
 import { Pressable } from "@/components/ui/pressable";
 import { focusField, TapArea } from "@/components/ui/tap-area";
 import { Text } from "@/components/ui/text";
-import { announceAnswer } from "@/lib/announce-answer";
 import { useDatabase } from "@/db/provider";
 import { getSynonymsForKeywordAsync } from "@/db/kanji-search";
 import type { KanjiPrimitive } from "@/db/types";
@@ -56,7 +55,6 @@ export function MnemonicClozeInput({ keyword, story, primitives, inputRef, onCom
     if (answered.current) return;
     answered.current = true;
     inputRef.current?.blur();
-    announceAnswer(wasCorrect, keyword);
     onComplete(wasCorrect);
   }
 
@@ -86,12 +84,11 @@ export function MnemonicClozeInput({ keyword, story, primitives, inputRef, onCom
       >
         <TextInput
           ref={inputRef}
-          className="flex-1 rounded-lg bg-secondary/50 px-3 py-2 text-base text-foreground"
+          className="flex-1 rounded-lg bg-secondary/50 px-3 py-2 text-base text-foreground placeholder:text-muted-foreground"
           value={typed}
           onChangeText={setTyped}
           placeholder="the missing keyword"
           accessibilityLabel="The missing keyword"
-          placeholderTextColor="#999"
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="done"

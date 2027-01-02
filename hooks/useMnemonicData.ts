@@ -52,7 +52,7 @@ export function useMnemonicData(literal: string | null | undefined): MnemonicDat
 
       const [selfBatch, primitives] = await Promise.all([
         getKanjiBatchAsync(dictDb, [literal]),
-        course?.db
+        course
           ? getPrimitivesForKanjiAsync(course.db, literal)
           : Promise.resolve<KanjiPrimitive[]>([]),
       ]);

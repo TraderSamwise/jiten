@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { View, Platform, ActivityIndicator } from "react-native";
+import { FullScreenGate, OpeningJiten } from "@/components/FullScreenGate";
+import { LockedByTab } from "@/components/LockedByTab";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { sizeToFetch } from "@/db/dict-download";
+import { sizeOfRest, sizeToFetch } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import {
   EDIT_REFUSED_MESSAGE,
@@ -12,32 +14,7 @@ import {
   subscribeToHandOver,
   wasEditRefused,
 } from "@/db/web-lock";
-import { getVersionString, getVersionCode } from "@/lib/version";
-
-/** On web, gate screens render inside the 960px container but need to
- *  break out to fill the full viewport (no navbar backdrop is mounted). */
-function FullScreenGate({ children }: { children: React.ReactNode }) {
-  if (Platform.OS !== "web") {
-    return <View className="flex-1 items-center justify-center bg-background">{children}</View>;
-  }
-  return (
-    <View
-      style={{
-        position: "fixed" as any,
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        display: "flex" as any,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-      className="bg-background"
-    >
-      {children}
-    </View>
-  );
-}
+import { getVersionString } from "@/lib/version";
 
 /** Another visible window has the databases, so this one waits to be told. */
 function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
@@ -64,11 +41,62 @@ function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
   );
 }
 
-export function DictDownloadGate({ children }: { children: React.ReactNode }) {
+/** iOS waits for the connection by itself and tells nobody, so the bar would only stand still. */
+const SILENCE_MS = 15_000;
+
+function DownloadProgress({ progress }: { progress: number }) {
+  const [isSilent, setIsSilent] = useState(false);
+  useEffect(() => {
+    setIsSilent(false);
+    const timer = setTimeout(() => setIsSilent(true), SILENCE_MS);
+    return () => clearTimeout(timer);
+  }, [progress]);
+
+  const percent = `${Math.round(progress * 100)}%`;
+  return (
+    <>
+      <View className="w-full h-2 bg-secondary rounded-full mb-2 overflow-hidden">
+        <View
+          className="h-full bg-primary rounded-full"
+          style={{ width: percent as `${number}%` }}
+        />
+      </View>
+      <Text className="text-sm text-muted-foreground">{`Downloading... ${percent}`}</Text>
+      {isSilent && (
+        <AnnouncedText className="mt-2 text-sm text-muted-foreground text-center">
+          {`Nothing has arrived for a while. Check your connection.${
+            Platform.OS === "ios" ? " The download goes on by itself once it is back." : ""
+          }`}
+        </AnnouncedText>
+      )}
+    </>
+  );
+}
+
+/** Said beforehand, as it is far more than what the button names. */
+function RestToCome({ size }: { size: string | null }) {
+  if (!size) return null;
+  return (
+    <Text className="mt-4 text-center text-xs text-muted-foreground">
+      {Platform.OS === "web"
+        ? `Another ${size} follows while you use Jiten.`
+        : `Another ${size} follows once you are on Wi-Fi.`}
+    </Text>
+  );
+}
+
+interface DictDownloadGateProps {
+  /** False while `children` is only what stands in the place of the pages. */
+  arePagesReady?: boolean;
+  children: React.ReactNode;
+}
+
+export function DictDownloadGate({ arePagesReady = true, children }: DictDownloadGateProps) {
   const {
     dictDb,
     isReady,
     isDownloaded,
+    isDictOutdated,
     downloadStatus,
     startDownload,
     retryManifest,
@@ -81,8 +109,8 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
   );
 
   // On web, keep the gate overlay visible for one extra frame after the DB is ready
-  // so children (tabs) can mount underneath without a flash of empty black screen.
-  const ready = isReady && isDownloaded && !!dictDb;
+  // so the pages (tabs) can mount underneath without a flash of empty black screen.
+  const ready = isReady && isDownloaded && !!dictDb && arePagesReady;
   const [gateVisible, setGateVisible] = useState(true);
   useEffect(() => {
     if (!ready) {
@@ -96,25 +124,13 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
   if (elsewhere) return <OpenElsewhere onUseHere={takeDatabaseHere} />;
 
-  if (!isReady) {
-    return (
-      <FullScreenGate>
-        <ActivityIndicator size="large" />
-        <Text className="mt-4 text-muted-foreground">Loading dictionary...</Text>
-      </FullScreenGate>
-    );
-  }
+  if (!isReady) return <OpeningJiten />;
 
   if (isDownloaded && dictDb) {
     return (
       <>
         {children}
-        {Platform.OS === "web" && gateVisible && (
-          <FullScreenGate>
-            <ActivityIndicator size="large" />
-            <Text className="mt-4 text-muted-foreground">Preparing dictionary...</Text>
-          </FullScreenGate>
-        )}
+        {Platform.OS === "web" && gateVisible && <OpeningJiten />}
       </>
     );
   }
@@ -139,6 +155,12 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
         <Text className="text-sm text-muted-foreground text-center mb-6">
           Japanese dictionary, reader, and flashcards
         </Text>
+        {isDictOutdated && (
+          <Text className="text-sm text-foreground text-center mb-4">
+            This version of Jiten needs a newer dictionary than the one on this device. Your lists,
+            books and progress are kept.
+          </Text>
+        )}
 
         {downloadStatus.state === "checking" && (
           <>
@@ -151,32 +173,21 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
         {downloadStatus.state === "needs-download" && (
           <>
-            <Text className="text-sm text-muted-foreground text-center mb-4">
-              {downloadStatus.isOutdated
-                ? "This version of Jiten needs a newer dictionary than the one on this device. Your lists, books and reviews are kept."
-                : "The dictionary database needs to be downloaded before you can search."}
-            </Text>
+            {!isDictOutdated && (
+              <Text className="text-sm text-muted-foreground text-center mb-4">
+                The dictionary database needs to be downloaded before you can search.
+              </Text>
+            )}
             <Button
               label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}
             />
+            <RestToCome size={sizeOfRest(downloadStatus.manifest, isDictOutdated)} />
           </>
         )}
 
         {downloadStatus.state === "downloading" && (
-          <>
-            <View className="w-full h-2 bg-secondary rounded-full mb-2 overflow-hidden">
-              <View
-                className="h-full bg-primary rounded-full"
-                style={{
-                  width: `${Math.round(downloadStatus.progress * 100)}%`,
-                }}
-              />
-            </View>
-            <Text className="text-sm text-muted-foreground">
-              Downloading... {Math.round(downloadStatus.progress * 100)}%
-            </Text>
-          </>
+          <DownloadProgress progress={downloadStatus.progress} />
         )}
 
         {downloadStatus.state === "preparing" && (
@@ -187,16 +198,7 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
         )}
 
         {downloadStatus.state === "error" && downloadStatus.message === "opfs-lock" && (
-          <>
-            <AnnouncedText className="text-sm text-destructive text-center mb-2">
-              The database is locked by another tab.
-            </AnnouncedText>
-            <Text className="text-sm text-muted-foreground text-center mb-4">
-              Close any other Jiten tabs, then tap Retry. If that doesn't work, close all tabs and
-              reopen.
-            </Text>
-            <Button label="Retry" onPress={() => window.location.reload()} />
-          </>
+          <LockedByTab />
         )}
 
         {downloadStatus.state === "error" && downloadStatus.message !== "opfs-lock" && (
@@ -206,7 +208,7 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
             </AnnouncedText>
             <Button label="Retry" onPress={retryManifest} />
             <Text className="text-xs text-muted-foreground text-center mt-4">
-              {getVersionString()} ({getVersionCode()})
+              Version {getVersionString()}
             </Text>
           </>
         )}

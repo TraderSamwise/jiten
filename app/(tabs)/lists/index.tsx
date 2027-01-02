@@ -8,7 +8,7 @@ import {
   RefreshControl,
 } from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, withTiming } from "react-native-reanimated";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
@@ -24,23 +24,36 @@ import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
+import { decodeText } from "@/lib/decode-text";
+import { countOf, describeCount } from "@/lib/describe-count";
+import { readPickedFile } from "@/lib/read-picked-file";
+import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
+import { LoadFailed } from "@/components/LoadFailed";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { PreparingLists } from "@/components/BuiltInLists";
 import { useBuiltInLists } from "@/hooks/useBuiltInLists";
+import { useDueCounts } from "@/hooks/useDueCounts";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { isElsewhereError } from "@/db/web-lock";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
+
+/** Of a list file. One of 10,000 words with a dozen reviews each would have about half of this. */
+const MOST_BYTES = 50_000_000;
 
 export default function ListsIndexScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const userDb = useUserDb();
   const builtIn = useBuiltInLists();
   const lists = useListsStore((s) => s.lists);
+  const { dueIn, failure: dueFailure, countAgain } = useDueCounts();
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -55,33 +68,54 @@ export default function ListsIndexScreen() {
   const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
   const [importing, setImporting] = useState<number | null>(null);
-  const [defaultsExpanded, setDefaultsExpanded] = useState(false);
-  const [defaultsReady, setDefaultsReady] = useState(false);
+  /** Null, drawn as closed, until the user or the page opens or closes them. */
+  const [defaultsExpanded, setDefaultsExpanded] = useState<boolean | null>(null);
+  /** Not while they are closed: a screen reader and the Tab key would still find them. */
+  const [areDefaultsDrawn, setAreDefaultsDrawn] = useState(false);
   const animatedMaxHeight = useSharedValue(0);
   const chevronRotation = useSharedValue(0);
 
-  const defaultListCount = lists.filter((l) => l.isDefault).length;
-  // Slightly generous estimate — each card is ~76px, pad a bit for progress bars
-  const expandedMaxHeight = 8 + defaultListCount * 80;
+  const customLists = lists.filter((l) => !l.isDefault);
+  const defaultLists = inLearningOrder(lists.filter((l) => l.isDefault));
+  // About what the cards need, until they are laid out: large text and progress bars need more.
+  const [defaultsHeight, setDefaultsHeight] = useState(0);
+  const expandedMaxHeight = Math.max(8 + defaultLists.length * 80, defaultsHeight);
 
   const toggleDefaults = useCallback(() => {
     const next = !defaultsExpanded;
     setDefaultsExpanded(next);
     chevronRotation.value = withTiming(next ? 180 : 0, { duration: 250 });
     if (next) {
-      if (!defaultsReady) setDefaultsReady(true);
+      setAreDefaultsDrawn(true);
       animatedMaxHeight.value = withTiming(expandedMaxHeight, { duration: 250 });
     } else {
       animatedMaxHeight.value = withTiming(0, { duration: 250 });
     }
-  }, [defaultsExpanded, defaultsReady, expandedMaxHeight]);
+  }, [defaultsExpanded, expandedMaxHeight]);
+  useEffect(() => {
+    if (defaultsExpanded !== false) return;
+    const timer = setTimeout(() => setAreDefaultsDrawn(false), 300); // once they have closed
+    return () => clearTimeout(timer);
+  }, [defaultsExpanded]);
   // More can come while they are open, as the lessons do with the course.
   useEffect(() => {
-    if (defaultsExpanded) animatedMaxHeight.value = expandedMaxHeight;
+    if (defaultsExpanded)
+      animatedMaxHeight.value = withTiming(expandedMaxHeight, { duration: 250 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toggling has its own animation
   }, [expandedMaxHeight]);
 
+  // Without lists of their own the user would find an empty page. A sync may be bringing them.
+  const hasOnlyDefaults =
+    (builtIn.isReady || builtIn.failure !== null) &&
+    syncStatus !== "syncing" &&
+    customLists.length === 0 &&
+    defaultLists.length > 0;
+  useEffect(() => {
+    if (hasOnlyDefaults && defaultsExpanded === null) toggleDefaults();
+  }, [hasOnlyDefaults, defaultsExpanded, toggleDefaults]);
+
   const handleRefresh = useCallback(async () => {
+    countAgain();
     if (syncStatus === "disabled") {
       // Not signed in — just reload from DB
       await loadLists();
@@ -130,6 +164,18 @@ export default function ListsIndexScreen() {
     const task = InteractionManager.runAfterInteractions(loadLists);
     return () => task.cancel();
   }, [userDb]);
+
+  // Back from a session, the bars are to show what was learned there.
+  useFocusEffect(
+    useCallback(() => {
+      const { listsLoaded, loadProgress } = useListsStore.getState();
+      if (!userDb || !listsLoaded) return;
+      loadProgress(userDb).catch((err) => {
+        if (!isClosedUserDbConnectionError(err))
+          console.warn("could not read how far the lists are studied:", err);
+      });
+    }, [userDb]),
+  );
 
   async function loadLists() {
     if (userDb) await useListsStore.getState().load(userDb);
@@ -200,7 +246,13 @@ export default function ListsIndexScreen() {
   }
 
   async function handleImportList() {
-    if (!userDb) return;
+    if (!userDb) {
+      alert(
+        "List not imported",
+        "Your lists are not open. Please try again in a moment, or close Jiten and open it again.",
+      );
+      return;
+    }
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ["application/json", ".jiten", "*/*"],
@@ -210,26 +262,25 @@ export default function ListsIndexScreen() {
       if (result.canceled || result.assets.length === 0) return;
 
       const asset = result.assets[0];
+      // More than a phone may have memory for, and no list has as much.
+      if ((asset.size ?? 0) > MOST_BYTES)
+        throw new Error(
+          "This file is too large for a list. If it is a backup, restore it in Settings, with Import Data.",
+        );
 
-      let content: string;
-      if (Platform.OS === "web") {
-        const response = await fetch(asset.uri);
-        content = await response.text();
-      } else {
-        const { readAsStringAsync, EncodingType } = await import("expo-file-system/legacy");
-        content = await readAsStringAsync(asset.uri, {
-          encoding: EncodingType.UTF8,
-        });
-      }
-
-      const data = parseListImport(content);
+      const data = parseListImport(decodeText(await readPickedFile(asset.uri)));
 
       const hasStudyHistory =
-        !!data.studyHistory?.srsCards?.length || !!data.simpleSrsData?.cards?.length;
+        !!data.studyHistory?.srsCards?.length ||
+        !!data.simpleSrsData?.cards?.length ||
+        // Of a list studied in order that is all there is.
+        !!(data.studyHistory ?? data.simpleSrsData)?.studyPosition;
       let importStudy = false;
 
-      const wordCount = data.entries.length;
-      let message = `"${data.list.name}" — ${wordCount} word${wordCount !== 1 ? "s" : ""}`;
+      const kanji = data.entries.filter((entry) => "kanjiLiteral" in entry).length;
+      const name =
+        data.list.name.length > 100 ? `${data.list.name.slice(0, 100)}…` : data.list.name;
+      let message = `"${name}" — ${describeCount(data.entries.length, kanji)}`;
       if (hasStudyHistory) {
         message += `\n\nThis file includes study progress. Import it?`;
       }
@@ -237,9 +288,15 @@ export default function ListsIndexScreen() {
       const ok = await confirm("Import List", message);
       if (!ok) return;
 
+      const unread = data.unreadableCards
+        ? `\n\nThe progress of ${countOf(data.unreadableCards, "word")} cannot be read, and is left out.`
+        : "";
       if (hasStudyHistory) {
-        importStudy = await confirm("Study Progress", "Include SRS cards and review history?");
-      }
+        importStudy = await confirm(
+          "Study Progress",
+          `Include SRS cards and review history?${unread}`,
+        );
+      } else if (unread) alert("Study Progress", unread.trim());
 
       setImporting(0);
       try {
@@ -269,11 +326,9 @@ export default function ListsIndexScreen() {
     }
   }
 
-  const customLists = lists.filter((l) => !l.isDefault);
-  const defaultLists = lists.filter((l) => l.isDefault);
-
   function renderListCard(item: WordList) {
     const open = () => router.push(`/lists/${item.id}`);
+    const due = dueIn.get(item.id) ?? 0;
     const card = (
       <PressableCard className="mb-2" pressedBy="pointer" onPress={open}>
         {renamingId === item.id ? (
@@ -290,12 +345,25 @@ export default function ListsIndexScreen() {
             selectTextOnFocus
           />
         ) : (
-          <Pressable pressedBy="keys" className="active:opacity-80" onPress={open}>
-            <CardTitle>{item.name}</CardTitle>
+          <Pressable
+            pressedBy="keys"
+            className="active:opacity-80"
+            onPress={open}
+            accessibilityLabel={due > 0 ? `${item.name}, ${due} due` : undefined}
+          >
+            <CardTitle numberOfLines={3}>{item.name}</CardTitle>
           </Pressable>
         )}
-        <View className="flex-row items-center justify-between">
-          <CardDescription>{item.entryCount ?? 0} words</CardDescription>
+        <View className="flex-row items-center gap-3">
+          <CardDescription className="flex-1">
+            {describeCount(item.entryCount ?? 0, item.kanjiCount)}
+          </CardDescription>
+          {due > 0 && (
+            // A screen reader has it with the name. The phones only hide a View.
+            <View aria-hidden>
+              <CardDescription>{`${due} due`}</CardDescription>
+            </View>
+          )}
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
@@ -328,13 +396,13 @@ export default function ListsIndexScreen() {
           {
             label: "Rename",
             icon: Pencil,
-            color: "#3b82f6",
+            color: "#2563eb",
             onPress: () => handleRenameStart(item),
           },
           {
             label: "Delete",
             icon: Trash2,
-            color: "#ef4444",
+            color: "#dc2626",
             onPress: () => handleDeleteList(item.id),
           },
         ]}
@@ -346,7 +414,10 @@ export default function ListsIndexScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-2">
+      <View
+        className="flex-row items-center justify-between pt-2 pb-2"
+        style={{ paddingHorizontal: rowSide }}
+      >
         <Text className="text-lg font-semibold text-foreground">My Lists</Text>
         <View className="flex-row gap-2">
           <Button variant="outline" size="sm" label="Import" onPress={handleImportList} />
@@ -361,9 +432,9 @@ export default function ListsIndexScreen() {
       </View>
 
       {showCreate && (
-        <View className="flex-row items-center gap-2 px-4 pb-2">
+        <View className="flex-row items-center gap-2 pb-2" style={{ paddingHorizontal: rowSide }}>
           <TextInput
-            className="flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
+            className="min-w-0 flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
             placeholder="List name..."
             accessibilityLabel="List name"
             value={newName}
@@ -385,7 +456,7 @@ export default function ListsIndexScreen() {
 
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: side,
           paddingTop: 8,
           paddingBottom: 20,
         }}
@@ -399,6 +470,8 @@ export default function ListsIndexScreen() {
           </View>
         )}
 
+        {dueFailure && <LoadFailed message={dueFailure} onRetry={countAgain} />}
+
         {customLists.map(renderListCard)}
 
         {!builtIn.isReady &&
@@ -410,7 +483,7 @@ export default function ListsIndexScreen() {
           <View className="mt-4">
             <Pressable
               onPress={toggleDefaults}
-              aria-expanded={defaultsExpanded}
+              aria-expanded={defaultsExpanded === true}
               className="flex-row items-center justify-between rounded-lg bg-muted/50 px-3 py-3"
             >
               <Text className="text-sm font-semibold text-muted-foreground">
@@ -421,9 +494,14 @@ export default function ListsIndexScreen() {
               </Animated.View>
             </Pressable>
 
-            {defaultsReady && (
+            {areDefaultsDrawn && (
               <Animated.View style={animatedContainerStyle}>
-                <View className="pt-2">{defaultLists.map(renderListCard)}</View>
+                <View
+                  className="pt-2"
+                  onLayout={(e) => setDefaultsHeight(e.nativeEvent.layout.height)}
+                >
+                  {defaultLists.map(renderListCard)}
+                </View>
               </Animated.View>
             )}
           </View>

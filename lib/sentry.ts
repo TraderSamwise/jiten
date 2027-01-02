@@ -10,10 +10,14 @@ import { Platform } from "react-native";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 
 import { env } from "./env";
+import { describeViolation } from "./policy-violations";
+import { addressOf, envelopeOf, newEventId } from "./sentry-envelope";
 import { APP_VERSION } from "./version";
 
 /** For each device. The same error counts once. */
 export const MAX_REPORTS_A_DAY = 10;
+/** Of these, for what the content policy refuses, so that there is room for errors. */
+const MAX_VIOLATIONS_A_DAY = 5;
 const REPORTS_KEY = "jiten_error_reports";
 const MAX_CAUSES = 3;
 const MAX_FRAMES = 30;
@@ -25,6 +29,7 @@ const LONGEST_MESSAGE = 1000;
 export const TAGS = {
   type: [
     "account_switch",
+    "content_policy",
     "database",
     "first_sync_choice",
     "ota_update",
@@ -34,7 +39,7 @@ export const TAGS = {
     "uncaught",
     "unhandled_rejection",
   ],
-  source: ["default_ids", "native_init", "native_migration", "web_init"],
+  source: ["default_ids", "dictionary_init", "native_init", "native_migration", "web_init"],
   bestEffort: ["false", "true"],
   fatal: ["false", "true"],
   refused: ["true"],
@@ -56,6 +61,7 @@ const NAMES = new Set([
  */
 export const KNOWN_WORDS = [
   /Failed query/,
+  /BLOCKED:/,
   /Write refused/,
   /count_changes is off/,
   /The user database is missing/,
@@ -64,6 +70,7 @@ export const KNOWN_WORDS = [
   /Sync server is missing/,
   /The database could not/,
   /The database is not open/,
+  /The dictionary does not open/,
   /Dictionary database not ready/,
   /no such (?:table|column|function|module)/,
   /(?:UNIQUE|NOT NULL|FOREIGN KEY|CHECK|PRIMARY KEY) constraint failed/,
@@ -142,7 +149,7 @@ function framesOf(stack: string, message: string): Frame[] {
   return frames.reverse();
 }
 
-function describe(err: unknown) {
+function describe(err: unknown): Value {
   const { name, message, stack } = (err ?? {}) as Partial<Record<keyof Error, unknown>>;
   const words = (textOf(message) || textOf(err)).slice(0, LONGEST_MESSAGE);
   const known = KNOWN_WORDS.map((pattern) => pattern.exec(words)?.[0]).find(Boolean);
@@ -164,15 +171,20 @@ function withCauses(err: unknown): unknown[] {
   return all;
 }
 
-function reportOf(errors: unknown[], tags: Tags) {
+/** What Sentry calls the values of an exception. */
+interface Value {
+  type: string;
+  value: string;
+  stacktrace?: { frames: Frame[] };
+}
+
+function reportOf(values: Value[], tags: Tags) {
   const known = Object.entries(TAGS).flatMap(([key, values]) => {
     const value = tags[key as keyof Tags];
     return value && (values as readonly string[]).includes(value) ? [[key, value]] : [];
   });
   return {
-    event_id: Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(
-      "",
-    ),
+    event_id: newEventId(),
     timestamp: Math.floor(Date.now() / 1000),
     platform: "javascript",
     level: "error",
@@ -181,19 +193,11 @@ function reportOf(errors: unknown[], tags: Tags) {
     tags: { ...Object.fromEntries(known), platform: Platform.OS },
     contexts:
       Platform.OS === "web" ? {} : { os: { name: Platform.OS, version: `${Platform.Version}` } },
-    // Sentry wants the first cause first.
-    exception: { values: errors.map(describe).reverse() },
+    exception: { values },
     // Else it would take the internet address from the connection.
     sdk: { name: "jiten", version: "1", settings: { infer_ip: "never" } },
   };
 }
-
-const addressOf = (dsn: string) => {
-  const [, server, key, project] = /^(https?:\/\/)(\w+)@([\w.:-]+\/\d+)\/?$/.exec(dsn.trim()) ?? [];
-  if (!server) return null;
-  const [host, id] = project.split("/");
-  return `${server}${host}/api/${id}/envelope/?sentry_key=${key}&sentry_version=7`;
-};
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -212,9 +216,9 @@ async function readReported(day: string): Promise<string[]> {
  * Counts an error, and says whether it is to be sent. A device that cannot keep the count sends
  * nothing: a page that loads again and again would send without end.
  */
-async function count(day: string, error: string): Promise<boolean> {
+async function count(day: string, error: string, most: number): Promise<boolean> {
   const reported = await readReported(day);
-  if (reported.length >= MAX_REPORTS_A_DAY || reported.includes(error)) return false;
+  if (reported.length >= most || reported.includes(error)) return false;
   await AsyncStorage.setItem(REPORTS_KEY, JSON.stringify({ day, errors: [...reported, error] }));
   return true;
 }
@@ -222,9 +226,7 @@ async function count(day: string, error: string): Promise<boolean> {
 const send = (address: string, report: { event_id: string }) =>
   fetch(address, {
     method: "POST",
-    body: [{ event_id: report.event_id }, { type: "event" }, report]
-      .map((part) => JSON.stringify(part))
-      .join("\n"),
+    body: envelopeOf(report),
     headers: { "Content-Type": "text/plain;charset=UTF-8" },
     credentials: "omit",
     referrerPolicy: "no-referrer",
@@ -237,33 +239,55 @@ let handled = { day: "", errors: new Set<string>() };
 const reported = new WeakSet<object>();
 let counting = Promise.resolve();
 
+/** Sends it, unless it is not new or `most` were sent today. */
+function submit(address: string, values: Value[], tags: Tags, most: number) {
+  const day = today();
+  if (handled.day !== day) handled = { day, errors: new Set() };
+  if (handled.errors.size >= most) return;
+  const report = reportOf(values, tags);
+  const error = JSON.stringify([report.tags, values]);
+  if (handled.errors.has(error)) return;
+  handled.errors.add(error);
+  // One after the other, so that each counts those before it.
+  counting = counting
+    .then(() => count(day, error, most))
+    .then((isNew) => {
+      if (isNew) send(address, report).catch(() => {});
+    })
+    .catch(() => {});
+}
+
+const addressToday = () => (env.SENTRY_DSN && !__DEV__ ? addressOf(env.SENTRY_DSN) : null);
+
 /** Reports an error. Nothing of what it says is sent, so what matters has to be in a tag. */
 export function captureException(err: unknown, { tags = {} }: { tags?: Tags } = {}) {
   try {
-    const address = env.SENTRY_DSN && !__DEV__ ? addressOf(env.SENTRY_DSN) : null;
-    if (!address) return;
-    const day = today();
-    if (handled.day !== day) handled = { day, errors: new Set() };
-    if (handled.errors.size >= MAX_REPORTS_A_DAY || isClosedUserDbConnectionError(err)) return;
+    const address = addressToday();
+    if (!address || isClosedUserDbConnectionError(err)) return;
     const errors = withCauses(err);
     const objects = errors.filter((one) => typeof one === "object" && one !== null) as object[];
     if (objects.some((one) => reported.has(one))) return;
     objects.forEach((one) => reported.add(one));
 
-    const report = reportOf(errors, tags);
-    const error = JSON.stringify([report.tags, report.exception.values]);
-    if (handled.errors.has(error)) return;
-    handled.errors.add(error);
-    // One after the other, so that each counts those before it.
-    counting = counting
-      .then(() => count(day, error))
-      .then((isNew) => {
-        if (isNew) send(address, report).catch(() => {});
-      })
-      .catch(() => {});
+    // Sentry wants the first cause first.
+    submit(address, errors.map(describe).reverse(), tags, MAX_REPORTS_A_DAY);
   } catch {
     // An error that cannot even be read must not cause another one.
   }
+}
+
+/** Reports what the content policy of the website refuses, or would if it did more than report. */
+function captureViolation(event: SecurityPolicyViolationEvent) {
+  const address = addressToday();
+  const violation = describeViolation(event);
+  if (!address || !violation) return;
+  const { text, source } = violation;
+  const value: Value = {
+    type: "PolicyError",
+    value: text,
+    ...(source ? { stacktrace: { frames: [source] } } : {}),
+  };
+  submit(address, [value], { type: "content_policy" }, MAX_VIOLATIONS_A_DAY);
 }
 
 interface WithHermes {
@@ -283,6 +307,8 @@ export function initSentry() {
     return;
   }
   if (Platform.OS === "web") {
+    // The reader's page passes its own on, see its `ReaderView`.
+    window.addEventListener("securitypolicyviolation", captureViolation);
     window.addEventListener("error", ({ error }) => {
       if (error) captureException(error, { tags: { type: "uncaught" } });
     });

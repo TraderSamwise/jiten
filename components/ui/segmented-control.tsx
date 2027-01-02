@@ -43,7 +43,11 @@ export function SegmentedControl<T extends string>({
         return (
           <Pressable
             key={opt.value}
-            className={cn(fullWidth ? "flex-1 px-3 py-2" : "px-3 py-1.5", selected && "bg-primary")}
+            className={cn(
+              "justify-center",
+              fullWidth ? "flex-1 px-3 py-2" : "px-3 py-1.5",
+              selected && "bg-primary",
+            )}
             onPress={() => onChange(opt.value)}
             selected={selected}
           >

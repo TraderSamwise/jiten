@@ -28,6 +28,15 @@ import tailwindConfig from "@/tailwind.config.js";
 type Mode = "light" | "dark";
 type Rgb = number[];
 
+/** What text is drawn in, apart from that of the page. */
+const TEXT_COLORS = [
+  "text-muted-foreground",
+  "text-destructive",
+  "text-success",
+  "text-warning",
+  "text-link",
+];
+
 /** The navigation bar, which the sync message lies on. */
 const NAVBAR = { light: "rgb(242, 242, 242)", dark: "rgb(1, 1, 1)" };
 
@@ -36,7 +45,8 @@ beforeAll(async () => {
   // Tailwind leaves the dark values out unless it reads "dark" somewhere.
   const used = [
     "dark",
-    "bg-background bg-secondary bg-neutral-900 bg-destructive text-destructive text-destructive-foreground",
+    "bg-background bg-secondary bg-neutral-900 bg-destructive bg-primary text-destructive-foreground",
+    TEXT_COLORS.join(" "),
     PENDING_LETTER,
     "text-white",
     ...Object.values(RATING_COLORS),
@@ -112,6 +122,24 @@ describe.each<Mode>(["light", "dark"])("in %s", (mode) => {
     expect(contrast(text, color("bg-background", mode))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(text, color("bg-secondary", mode))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(text, parse(NAVBAR[mode]))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(TEXT_COLORS)("shows %s on the page, a panel and a study card", (name) => {
+    for (const below of ["bg-background", "bg-secondary", "bg-neutral-900"]) {
+      if (below === "bg-neutral-900" && mode === "light") continue;
+      expect(contrast(color(name, mode), color(below, mode))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("shows grey text on a chosen row, which has a tint of the text's colour", () => {
+    const [tint, page] = [color("bg-primary", mode), color("bg-background", mode)];
+    const chosen = page.map((part, i) => part * 0.9 + tint[i] * 0.1);
+    expect(contrast(color("text-muted-foreground", mode), chosen)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("shows the letter being typed otherwise than a right one", () => {
+    const [typed, right] = [pending(), "text-success"].map((name) => color(name, mode));
+    expect(contrast(typed, right)).toBeGreaterThanOrEqual(1.5);
   });
 
   it("shows the label of a button that deletes", () => {

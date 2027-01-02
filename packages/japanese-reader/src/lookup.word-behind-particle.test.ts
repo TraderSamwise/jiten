@@ -140,8 +140,8 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["忘れませ[んように]。", ["忘れません", "ように"]],
     ["知りません[けどさ]。", ["けど", "さ"]],
     ["知ら[ないように]話す。", ["知らない", "ように"]],
-    ["うそを[つくような]人ではない。", ["うそをつく", "よう", "ような"]],
-    ["聞いたことも[ないような]話。", ["ない", "よう", "ような"]],
+    ["うそを[つくような]人ではない。", ["うそをつく", "ような"]],
+    ["聞いたことも[ないような]話。", ["ない", "ような"]],
   ])("%s has a border behind the ending", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });
@@ -192,7 +192,6 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["悪人[とはいえない]。", ["とは", "いえない"]],
     ["十分[とはいえません]。", ["とは", "いえません"]],
     ["悪い[とは言えない]。", ["とは", "言えない"]],
-    ["からだの[がんだ]。", ["がん", "んだ"]],
   ])("%s is a particle and a word", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });

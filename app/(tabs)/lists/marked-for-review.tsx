@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, ScrollView, ActivityIndicator } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Pressable } from "@/components/ui/pressable";
@@ -19,6 +19,12 @@ import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScr
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { describeFlags, insertEphemeralList } from "@/lib/smart-review";
+import { isElsewhereError } from "@/db/web-lock";
+import { LoadFailed } from "@/components/LoadFailed";
+import { alert } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
+import { reasonOf } from "@/lib/reason-of";
+import { spellingOf } from "@/lib/word-spelling";
 import {
   getMarkedInWindows,
   getMarkedByDay,
@@ -31,8 +37,11 @@ import {
   type MarkEntry,
 } from "@/lib/review-marks";
 import type { DictEntry, KanjiCharacter } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 function MarkedForReviewScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const router = useRouter();
   const tabRouter = useTabRouter();
@@ -49,11 +58,16 @@ function MarkedForReviewScreen() {
 
   const [scope, setScope] = useState<"list" | "all">(listId ? "list" : "all");
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
+  const isShownRef = useRef(false);
+  /** Raised to load again after a failure. */
+  const [attempt, setAttempt] = useState(0);
   const [windows, setWindows] = useState<MarkedWindow[]>([]);
   const [days, setDays] = useState<MarkedDay[]>([]);
   const [weeks, setWeeks] = useState<MarkedWeek[]>([]);
   const [months, setMonths] = useState<MarkedMonth[]>([]);
-  const [entryMap, setEntryMap] = useState<Map<number, DictEntry>>(new Map());
+  /** Null for a word that the dictionary lacks; one it was not asked for yet is not in here. */
+  const [entryMap, setEntryMap] = useState<Map<number, DictEntry | null>>(new Map());
   const [kanjiMap, setKanjiMap] = useState<Map<string, KanjiCharacter>>(new Map());
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
     new Set(["recent", "days"]),
@@ -64,15 +78,24 @@ function MarkedForReviewScreen() {
   const effectiveListId = scope === "list" ? listId : undefined;
 
   // The flags stay on the screen while the same ones are looked up again.
-  useEffect(() => setLoading(true), [userDb, scope, listId]);
+  useEffect(() => {
+    setLoading(true);
+    isShownRef.current = false;
+  }, [userDb, scope, listId]);
 
   useEffect(() => {
     let isCurrent = true;
-    loadData(() => isCurrent);
+    setFailure(null);
+    loadData(() => isCurrent).catch((err) => {
+      if (!isCurrent) return;
+      console.error("could not load the marked cards:", err);
+      if (isShownRef.current) return; // It could only not be refreshed.
+      setFailure(describeLoadFailure(err, "The marked cards"));
+    });
     return () => {
       isCurrent = false;
     };
-  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt]);
+  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt, attempt]);
 
   /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
   async function loadData(isCurrent: () => boolean) {
@@ -100,7 +123,8 @@ function MarkedForReviewScreen() {
 
     if (!isCurrent()) return;
     if (dictDb) {
-      setEntryMap(new Map(entries.map((e) => [e.id, e])));
+      const found = new Map(entries.map((e) => [e.id, e]));
+      setEntryMap(new Map([...wordIds].map((id) => [id, found.get(id) ?? null])));
       setKanjiMap(new Map(kanjis.map((k) => [k.literal, k])));
     }
     setWindows(r);
@@ -108,6 +132,7 @@ function MarkedForReviewScreen() {
     setWeeks(w);
     setMonths(m);
     setLoading(false);
+    isShownRef.current = true;
   }
 
   function toggleSection(section: string) {
@@ -169,6 +194,8 @@ function MarkedForReviewScreen() {
       router.push(`/lists/study?listId=${tempId}`);
     } catch (err) {
       console.error("[MarkedForReview] Failed to create temp list:", err);
+      if (isElsewhereError(err)) return; // the user is told of that already
+      alert("Not started", `The marked cards could not be opened: ${reasonOf(err)}. Try again.`);
     } finally {
       setCreatingStudy(null);
     }
@@ -191,14 +218,12 @@ function MarkedForReviewScreen() {
       };
     }
     const entry = entryMap.get(mark.entryId);
-    if (!entry) return { title: `#${mark.entryId}`, subtitle: "" };
-    const kanjiText = entry.kanji[0]?.text ?? "";
-    const reading = entry.kana[0]?.text ?? "";
+    if (entry === undefined) return { title: "…", subtitle: "" };
+    if (!entry)
+      return { title: "Unknown word", subtitle: "It is not in the dictionary on this device." };
+    const { text, beside } = spellingOf(entry);
     const gloss = entry.senses[0]?.glosses[0]?.text ?? "";
-    return {
-      title: kanjiText || reading,
-      subtitle: kanjiText ? `${reading} — ${gloss}` : gloss,
-    };
+    return { title: text, subtitle: beside ? `${beside} — ${gloss}` : gloss };
   }
 
   function renderBinRow(key: string, label: string, count: number, marks: MarkEntry[]) {
@@ -310,7 +335,10 @@ function MarkedForReviewScreen() {
 
       {/* Scope toggle */}
       {listId && (
-        <View className="flex-row mx-4 mt-3 rounded-lg border border-border overflow-hidden">
+        <View
+          className="flex-row mt-3 rounded-lg border border-border overflow-hidden"
+          style={{ marginHorizontal: rowSide }}
+        >
           <Pressable
             className={`flex-1 py-2 ${scope === "list" ? "bg-primary" : ""}`}
             onPress={() => setScope("list")}
@@ -336,7 +364,9 @@ function MarkedForReviewScreen() {
         </View>
       )}
 
-      {loading ? (
+      {failure ? (
+        <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>
@@ -348,7 +378,12 @@ function MarkedForReviewScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 20, gap: 16 }}
+          contentContainerStyle={{
+            paddingTop: 16,
+            paddingHorizontal: side,
+            paddingBottom: insets.bottom + 20,
+            gap: 16,
+          }}
         >
           {renderSection(
             "recent",

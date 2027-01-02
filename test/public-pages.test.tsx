@@ -70,7 +70,7 @@ describe("the policy", () => {
   const ios = getConfig(ROOT, { skipSDKVersionRequirement: true }).exp.ios!;
 
   it("names every service that gets data", () => {
-    const services = "Clerk Turso Vercel OpenAI Cloudflare Sentry Expo Aozora Apple Google";
+    const services = "Clerk Turso Vercel OpenAI GitHub Cloudflare Sentry Expo Aozora Apple Google";
     for (const name of services.split(" ")) expect(text).toContain(name);
   });
 
@@ -126,6 +126,7 @@ describe("the policy", () => {
     const COPIED: Record<string, string> = {
       lists: "your lists with their study settings",
       list_entries: "your lists",
+      built_in_lists: "your place in the built-in lists and their study settings",
       srs_cards: "your flashcards with their progress",
       practice_sessions: "a summary of each practice session",
       confusion_pairs: "the words you mix up",

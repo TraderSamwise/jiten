@@ -2,58 +2,87 @@
 
 import React from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
-import { setDataOwner } from "@/db/data-owner";
 import { waitForLastAccount } from "@/db/last-account";
-import { createTestDb } from "@/test/test-db";
 
 type Children = { children?: React.ReactNode };
 const h = vi.hoisted(() => ({
-  db: null as unknown,
-  segments: [] as string[],
+  segments: ["(tabs)", "lists"],
+  os: "ios",
+  homeBar: 34,
   sync: { syncStatus: "disabled" } as object,
+  files: [] as { key: string; label: string; state: string; progress: number }[],
 }));
 
 vi.mock("react-native", () => ({
-  Platform: { OS: "ios" },
-  View: ({ children, style }: Children & { style?: { width?: string } }) => (
-    <div data-width={style?.width}>{children}</div>
+  Platform: {
+    get OS() {
+      return h.os;
+    },
+  },
+  View: ({ children, style }: Children & { style?: { width?: string; marginTop?: number } }) => (
+    <div data-width={style?.width} data-margin={style?.marginTop}>
+      {children}
+    </div>
   ),
-  Pressable: ({ children }: Children) => <div>{children}</div>,
 }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-vi.mock("expo-router", () => ({ useRouter: () => ({}), useSegments: () => h.segments }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ bottom: h.homeBar }),
+}));
+vi.mock("expo-router", () => ({ useSegments: () => h.segments }));
 vi.mock("@/components/ui/text", () => ({
-  Text: ({ children }: Children) => <span>{children}</span>,
+  Text: ({ children, numberOfLines }: Children & { numberOfLines?: number }) => (
+    <span data-lines={numberOfLines}>{children}</span>
+  ),
 }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ isLoaded: true, isSignedIn: false }) }));
-vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
-vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: [] }) }));
+vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: h.files }) }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.files = [];
+  h.segments = ["(tabs)", "lists"];
+  h.sync = { syncStatus: "disabled" };
+  Object.assign(h, { os: "ios", homeBar: 34 });
+});
 
-it("asks to sign in only where the data has an owner", async () => {
-  h.db = createTestDb();
-  const { unmount } = render(<BackgroundDownloadBanner />);
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-  expect(screen.queryByText(/Signed out/)).toBeNull();
-  unmount();
-
-  await setDataOwner(h.db as ReturnType<typeof createTestDb>, "ann");
-  render(<BackgroundDownloadBanner />);
-  expect(await screen.findByText(/Signed out/)).toBeTruthy();
+it("speaks of one download, however many files there are, and of the course by itself", () => {
+  const file = (key: string, state: string, progress = 0) => ({ key, label: key, state, progress });
+  const view = render(<BackgroundDownloadBanner />);
+  const told = (...files: typeof h.files) => {
+    h.files = files;
+    view.rerender(<BackgroundDownloadBanner />);
+    return view.container.textContent;
+  };
+  const course = file("course", "pending");
+  expect(told(course, file("full-dict", "downloading", 0.5), file("strokes", "pending"))).toBe(
+    "Downloading the rest of the dictionary... 25%",
+  );
+  expect(told(course, file("full-dict", "error"), file("strokes", "importing", 0.5))).toBe(
+    "Importing the rest of the dictionary... 75%",
+  );
+  // Asked for on mobile data, where the others wait.
+  expect(told(file("full-dict", "downloading", 0.99), file("strokes", "deferred"))).toBe(
+    "Downloading the rest of the dictionary... 99%",
+  );
+  expect(told(file("course", "downloading", 0.1), file("strokes", "pending"))).toBe(
+    "Downloading the course... 10%",
+  );
 });
 
 it("says why a sync failed until another one starts", () => {
-  h.db = null;
   const show = (syncStatus: string) => {
-    h.sync = { syncStatus, syncProgress: 0, lastError: "no connection" };
-    rerender(<BackgroundDownloadBanner />);
+    h.sync = {
+      syncStatus,
+      syncProgress: 0,
+      lastError: "no connection",
+      isErrorShown: syncStatus === "error",
+    };
+    rerender(<BackgroundDownloadBanner inRow />);
     return screen.queryByText(/Sync failed.*no connection/);
   };
-  const { rerender } = render(<BackgroundDownloadBanner />);
+  const { rerender } = render(<BackgroundDownloadBanner inRow />);
   expect(show("error")).toBeTruthy();
   expect(show("syncing")).toBeNull();
   expect(show("error")).toBeTruthy();
@@ -63,12 +92,11 @@ it("says why a sync failed until another one starts", () => {
 });
 
 it.each([
-  ["on a tab", ["(tabs)"], true],
+  ["on a tab", ["(tabs)", "lists"], true],
   ["not over the sign-in form", ["sign-in"], false],
 ])("says that the data waits for the last account's work, %s", async (_, segments, isTold) => {
-  h.db = null;
   h.segments = segments;
-  render(<BackgroundDownloadBanner />);
+  render(<BackgroundDownloadBanner inRow />);
   const told = () => screen.queryByText(/work of the last account/) !== null;
   let close!: () => void;
   const waiting = waitForLastAccount(new Promise((resolve) => (close = resolve)));
@@ -84,7 +112,6 @@ it.each([
 it.each([0.7, 0.75, 0.85])("is full within half a second of the end, from %s", (progress) => {
   vi.useFakeTimers();
   try {
-    h.db = null;
     const show = (syncProgress: number, ms: number) => {
       h.sync = { syncStatus: "syncing", syncProgress, syncLabel: "" };
       rerender(<BackgroundDownloadBanner />);
@@ -99,4 +126,54 @@ it.each([0.7, 0.75, 0.85])("is full within half a second of the end, from %s", (
     vi.useRealTimers();
     h.sync = { syncStatus: "disabled" };
   }
+});
+
+describe("covers nothing", () => {
+  const LINE = /Downloading the rest/;
+  const FAILED = {
+    syncStatus: "error",
+    syncProgress: 0,
+    lastError: "no connection",
+    isErrorShown: true,
+  };
+  /** Where the label is: in the free strip, in a row of its own, or nowhere. */
+  const placesOf = (label: RegExp) =>
+    [false, true].map((inRow) => {
+      const { unmount } = render(<BackgroundDownloadBanner inRow={inRow} />);
+      const lines = screen.queryByText(label)?.dataset.lines;
+      const place = screen.queryByText(label) ? `up to ${lines ?? "any"}` : "";
+      unmount();
+      return place;
+    });
+  const load = () => {
+    h.files = [{ key: "full-dict", label: "", state: "downloading", progress: 0.5 }];
+  };
+
+  it.each([
+    ["an iPhone with a home bar", "ios", 34, ["up to 1", ""]],
+    ["an iPhone with a home button", "ios", 0, ["", "up to any"]],
+    ["Android, whose own buttons are down there", "android", 48, ["", "up to any"]],
+    ["the website", "web", 0, ["up to 1", ""]],
+  ])("with a download on %s", (_, os, homeBar, places) => {
+    Object.assign(h, { os, homeBar });
+    load();
+    expect(placesOf(LINE)).toEqual(places);
+  });
+
+  it.each(["ios", "web"])("with a reason of any length on %s", (os) => {
+    Object.assign(h, { os, sync: FAILED });
+    expect(placesOf(/Sync failed/)).toEqual(["", "up to any"]);
+  });
+
+  it("and leaves a book its room, but for an error", () => {
+    Object.assign(h, { homeBar: 0, segments: ["(tabs)", "reader", "[bookId]"] });
+    load();
+    expect(placesOf(LINE)).toEqual(["", ""]);
+    const { container } = render(<BackgroundDownloadBanner inRow />);
+    // One pixel high, and it takes none.
+    expect(container.querySelector("[data-margin='-1'] [data-width]")).not.toBeNull();
+    cleanup();
+    h.sync = FAILED;
+    expect(placesOf(/Sync failed/)).toEqual(["", "up to any"]);
+  });
 });

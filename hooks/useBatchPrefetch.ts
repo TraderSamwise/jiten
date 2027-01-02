@@ -15,7 +15,6 @@ export interface BatchPrefetchState<TItem, TRound> {
   rounds: TRound[];
   /** More rounds can still arrive — the player is waiting, not finished. */
   hasMore: boolean;
-  quotaExhausted: boolean;
   error: string | null;
   start: (items: TItem[]) => Promise<number>;
   ensureAhead: (currentIndex: number) => void;
@@ -47,7 +46,6 @@ export function useBatchPrefetch<TItem, TRound>({
 }: BatchPrefetchOptions<TItem, TRound>): BatchPrefetchState<TItem, TRound> {
   const [rounds, setRounds] = useState<TRound[]>([]);
   const [hasMore, setHasMore] = useState(false);
-  const [quotaExhausted, setQuotaExhausted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const queueRef = useRef<TItem[]>([]);
@@ -136,7 +134,6 @@ export function useBatchPrefetch<TItem, TRound>({
             err instanceof AiNotAllowedError ||
             err instanceof AiUnavailableError
           ) {
-            setQuotaExhausted(err instanceof AiQuotaError);
             setError(err.message);
             stop();
             return;
@@ -164,7 +161,6 @@ export function useBatchPrefetch<TItem, TRound>({
     failuresRef.current = 0;
     setRounds([]);
     setHasMore(false);
-    setQuotaExhausted(false);
     setError(null);
   }, [lookahead]);
 
@@ -184,7 +180,6 @@ export function useBatchPrefetch<TItem, TRound>({
       try {
         produced = await runBatchWithRetry(takeBatch());
       } catch (err) {
-        if (err instanceof AiQuotaError) setQuotaExhausted(true);
         stop();
         throw err;
       }
@@ -203,5 +198,5 @@ export function useBatchPrefetch<TItem, TRound>({
     [lookahead, pump],
   );
 
-  return { rounds, hasMore, quotaExhausted, error, start, ensureAhead, reset };
+  return { rounds, hasMore, error, start, ensureAhead, reset };
 }

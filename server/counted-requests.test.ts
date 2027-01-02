@@ -4,7 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
-vi.mock("@clerk/backend", () => ({ verifyToken: async (sub: string) => ({ sub }) }));
+const clerk = vi.hoisted(() => ({
+  /** When an account was made, by its name. The others are old. */
+  madeAt: {} as Record<string, number>,
+  lookUps: 0,
+}));
+vi.mock("@clerk/backend", () => ({
+  verifyToken: async (sub: string) => ({ sub }),
+  createClerkClient: () => ({
+    users: {
+      getUser: async (id: string) => {
+        clerk.lookUps++;
+        if (Number.isNaN(clerk.madeAt[id])) throw new Error("busy");
+        return { createdAt: clerk.madeAt[id] ?? 0, publicMetadata: {} };
+      },
+    },
+  }),
+}));
 vi.mock("./lib/kanji-lore", () => ({
   glyphOriginFor: async () => null,
   crowdStoryFor: async () => null,
@@ -31,6 +47,8 @@ vi.mock("@libsql/client/web", () => ({
 }));
 
 import { allowUncountedAi, resetQuotaState } from "@/api/_shared/rate-limit";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { AI_UNAVAILABLE } from "../lib/ai-errors";
 import { app } from "./app";
 
 const answers = async (url: string) =>
@@ -40,7 +58,12 @@ const answers = async (url: string) =>
           examples: [{ japanese: "猫だ", reading: "", english: "", note: "" }],
         }),
       })
-    : Response.json({ jwt: "jwt" });
+    : url.endsWith("/usage")
+      ? Response.json({
+          organization: { usage: { storage_bytes: 1 } },
+          database: { usage: { rows_read: 1 } },
+        })
+      : Response.json({ jwt: "jwt" });
 const upstream = vi.fn(answers);
 
 /** Ten seconds into a window of any length. */
@@ -77,7 +100,9 @@ const ASK = {
   ai: (user: string) => post("/api/words/example-sentences", user, { word: "猫" }),
   token: (user: string) => post("/api/turso-token", user),
   proxy: (address: string) =>
-    app.request("/proxy/aozora/a.html", { headers: { "x-vercel-forwarded-for": address } }),
+    app.request("/proxy/aozora/cards/1/files/1_2.html", {
+      headers: { "x-vercel-forwarded-for": address },
+    }),
 };
 
 /** All at once, and how many got an answer. */
@@ -103,7 +128,9 @@ describe.each([
     });
     // Nobody else has to wait, and nothing was asked for those who were refused.
     expect((await ASK[name]("2.2.2.2")).status).toBe(200);
-    expect(upstream).toHaveBeenCalledTimes(limit + 1);
+    // How much a database was used is asked beside a token, and is no request of its own.
+    const asked = upstream.mock.calls.filter(([url]) => !/\/usage$/.test(url));
+    expect(asked).toHaveLength(limit + 1);
     wait(seconds);
     expect((await ASK[name]("1.1.1.1")).status).toBe(200);
   });
@@ -147,7 +174,7 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
     const answer = await post(path, "ann", body);
     expect(answer.status).toBe(503);
     expect(await answer.json()).toEqual({
-      error: "The AI is not available at the moment. Everything else works as usual.",
+      error: "The AI is used up for now. Everything else works as usual.",
       code: "ai_unavailable",
     });
     expect(console.error).toHaveBeenCalledWith(
@@ -156,8 +183,34 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
       expect.stringContaining("check your billing details"),
     );
     expect(spentToday()).toEqual([0, 0]);
-    expect(answer.headers.get("x-ratelimit-remaining")).toBe("200");
+    expect(answer.headers.get("x-ratelimit-remaining")).toBe("100");
     expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [401, { type: "invalid_request_error", code: "invalid_api_key" }],
+    [401, {}],
+    [403, {}],
+    [404, { type: "invalid_request_error", code: "model_not_found" }],
+  ])("for the server's own fault, with %i %o, does not either", async (status, error) => {
+    refuse(error, status);
+    const answer = await post(path, "ann", body);
+    expect([answer.status, await answer.json()]).toEqual([
+      503,
+      {
+        error: "The AI is not available at the moment. Everything else works as usual.",
+        code: "ai_unavailable",
+      },
+    ]);
+    expect(spentToday()).toEqual([0, 0]);
+  });
+
+  it("says the same without a key, and asks nobody", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    const answer = await post(path, "ann", body);
+    expect(await answer.json()).toMatchObject({ code: "ai_unavailable" });
+    expect(upstream).not.toHaveBeenCalled();
+    expect(spentToday()).toEqual([0, 0]);
   });
 
   it.each([
@@ -215,15 +268,19 @@ it("keeps the charge for an answer that is not usable, not in time or an error o
   expect((await ASK.ai("ann")).status).toBe(502);
   upstream.mockRejectedValueOnce(new DOMException("too long", "TimeoutError"));
   expect((await ASK.ai("ann")).status).toBe(504);
-  for (const status of [400, 500]) {
-    refuse({ type: "invalid_request_error", code: "invalid_prompt" }, status);
+  for (const [status, code] of [
+    [400, "invalid_prompt"],
+    [500, "server_error"],
+    [403, "misalignment_policy_violation"],
+  ] as const) {
+    refuse({ type: "invalid_request_error", code }, status);
     const answer = await ASK.ai("ann");
     expect([answer.status, await answer.json()]).toEqual([
       502,
       { error: "The AI could not answer. Try again in a moment." },
     ]);
   }
-  expect(spentToday()).toEqual([4, 4]);
+  expect(spentToday()).toEqual([5, 5]);
 });
 
 it("says the same if the charge cannot be given back", async () => {
@@ -232,18 +289,18 @@ it("says the same if the charge cannot be given back", async () => {
     return Response.json({ error: { code: "credit_balance_exhausted" } }, { status: 429 });
   });
   const answer = await ASK.ai("ann");
-  expect([answer.status, answer.headers.get("x-ratelimit-remaining")]).toEqual([503, "199"]);
+  expect([answer.status, answer.headers.get("x-ratelimit-remaining")]).toEqual([503, "99"]);
   expect(await answer.json()).toMatchObject({ code: "ai_unavailable" });
 });
 
-it("gives a user a tenth of the day's AI, and everybody together no more than the whole", async () => {
+it("gives a user a twentieth of the day's AI, and everybody together no more than the whole", async () => {
   const spend = async (user: string) => {
     let answered = 0;
-    for (let minute = 0; minute < 6; minute++, wait(60))
+    for (let minute = 0; minute < 3; minute++, wait(60))
       answered += await many(40, () => ASK.ai(user));
     return answered;
   };
-  for (let i = 0; i < 10; i++) expect(await spend(`user ${i}`)).toBe(200);
+  for (let i = 0; i < 20; i++) expect(await spend(`user ${i}`)).toBe(100);
   const own = await ASK.ai("user 0");
   const shared = await ASK.ai("another");
   const left = String((Date.UTC(2026, 0, 2) - Date.now()) / 1000);
@@ -251,6 +308,120 @@ it("gives a user a tenth of the day's AI, and everybody together no more than th
     expect([answer.status, answer.headers.get("retry-after")]).toEqual([429, left]);
   expect(await own.json()).toMatchObject({ code: "quota_exceeded" });
   expect(await shared.json()).toMatchObject({ code: "global_quota_exceeded" });
+});
+
+describe("an account in its first three days", () => {
+  const DAY = 86_400;
+  const spend = async (user: string) => {
+    const answered = (await many(40, () => ASK.ai(user))) as number;
+    wait(60);
+    return answered + (await many(40, () => ASK.ai(user)));
+  };
+  const left = async (user: string) =>
+    Number((await ASK.ai(user)).headers.get("x-ratelimit-remaining"));
+
+  it("has 30 units a day, by the days of UTC, and then as many as the others", async () => {
+    // Made half a day before, at the beginning of the day.
+    clerk.madeAt.new1 = Date.UTC(2026, 0, 1);
+    for (let day = 1; day <= 3; day++) {
+      expect(await spend("new1")).toBe(30);
+      wait(DAY);
+    }
+    expect(await left("new1")).toBe(99);
+  });
+
+  it("has its three days from the day of the sign-up, however late that was", async () => {
+    clerk.madeAt.new2 = Date.UTC(2025, 11, 29, 23, 59);
+    expect(await left("new2")).toBe(99);
+    clerk.madeAt.new3 = Date.UTC(2025, 11, 30, 0, 1);
+    expect(await left("new3")).toBe(29);
+  });
+
+  it("is told that its limit is that of a new account", async () => {
+    clerk.madeAt.new4 = Date.now();
+    await spend("new4");
+    wait(60);
+    const answer = await ASK.ai("new4");
+    const body = await answer.json();
+    expect(body).toMatchObject({
+      code: "quota_exceeded",
+      quota: { limit: 30, isNewAccount: true },
+    });
+    expect(getApiErrorMessage(body, "")).toMatch(
+      /^You have used up today's AI for a new account\. It is back on .+\. From your fourth day there is more\. Everything else works as usual\.$/,
+    );
+  });
+
+  it("never has more than the others, and is not told of more to come then", async () => {
+    vi.stubEnv("AI_DAILY_QUOTA", "10");
+    clerk.madeAt.new5 = Date.now();
+    expect(await left("new5")).toBe(9);
+    await many(9, () => ASK.ai("new5"));
+    expect(await (await ASK.ai("new5")).json()).toMatchObject({ quota: { isNewAccount: false } });
+  });
+
+  it("is asked about once, also by requests that come together", async () => {
+    clerk.lookUps = 0;
+    clerk.madeAt.new6 = Date.now();
+    await many(5, () => ASK.ai("new6"));
+    expect(await left("new6")).toBe(24);
+    expect(clerk.lookUps).toBe(1);
+  });
+
+  it("has the small limit while Clerk does not say how old it is, which is asked again a minute later", async () => {
+    clerk.lookUps = 0;
+    clerk.madeAt.new7 = Number.NaN;
+    expect(await left("new7")).toBe(29);
+    clerk.madeAt.new7 = Date.UTC(2025, 0, 1);
+    expect(await left("new7")).toBe(28);
+    expect(clerk.lookUps).toBe(1);
+    wait(60);
+    expect(await left("new7")).toBe(97);
+    expect(clerk.lookUps).toBe(2);
+  });
+
+  it("is not called new if nobody knows, as it may be an old one", async () => {
+    clerk.madeAt.new8 = Number.NaN;
+    expect(await spend("new8")).toBe(30);
+    wait(60);
+    const body = await (await ASK.ai("new8")).json();
+    expect(body).toMatchObject({ code: "quota_exceeded", quota: { isNewAccount: false } });
+    expect(getApiErrorMessage(body, "")).toMatch(/^You have used up your AI for today\./);
+  });
+});
+
+describe("a request that the limit of all refuses", () => {
+  const countOf = (user: string) =>
+    h.db.prepare("SELECT count FROM ai_user_usage WHERE user_id = ?").pluck().get(user) ?? 0;
+
+  it("costs the user nothing, however often they try", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "2");
+    vi.stubEnv("AI_DAILY_QUOTA", "3");
+    expect(await many(2, () => ASK.ai("ann"))).toBe(2);
+    for (let i = 0; i < 6; i++) {
+      const answer = await ASK.ai("bob");
+      expect(await answer.json()).toMatchObject({ code: "global_quota_exceeded" });
+      expect(answer.headers.get("x-ratelimit-remaining")).toBe("3");
+    }
+    expect([countOf("ann"), countOf("bob")]).toEqual([2, 0]);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it("is told from the others that came at once with it", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "5");
+    const answered = await Promise.all(["ann", "bob"].map((user) => many(4, () => ASK.ai(user))));
+    expect(answered[0] + answered[1]).toBe(5);
+    expect(["ann", "bob"].map(countOf)).toEqual(answered);
+    expect(spentToday()).toEqual([5, 5]);
+  });
+
+  it("is given back once, beside one that OpenAI turns away", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "2");
+    refuse({ code: "credit_balance_exhausted" });
+    const answers = await Promise.all(Array.from({ length: 4 }, () => ASK.ai("ann")));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 429, 429, 503]);
+    expect(spentToday()).toEqual([1, 1]);
+  });
 });
 
 it("counts an IPv6 connection as one, and stores no address", async () => {
@@ -289,18 +460,46 @@ describe.each(["refuses", "hangs", "is not set up"] as const)("if the database %
     return settled;
   };
 
-  it("still answers a sync and a book, after a second at most", async () => {
-    expect((await settle(ASK.token("ann"), 1_000))?.status).toBe(200);
+  it("still answers a sync and a book, after a second or little more", async () => {
+    expect((await settle(ASK.token("ann"), 1_300))?.status).toBe(200);
     expect((await settle(ASK.proxy("1.1.1.1"), 1_000))?.status).toBe(200);
   });
 
-  it("asks the AI nothing", async () => {
+  it("asks the AI nothing, and says neither to try again nor that the user has used it up", async () => {
     const answer = await settle(ASK.ai("ann"), 5_000);
     expect(answer?.status).toBe(503);
-    expect(await answer!.json()).toEqual({ error: expect.stringMatching(/moment|right now/) });
+    const body = await answer!.json();
+    expect(body).toEqual({ error: AI_UNAVAILABLE, code: "ai_unavailable" });
+    expect(getApiErrorMessage(body, "")).toBe(
+      "The AI is not available at the moment. Everything else works as usual.",
+    );
     expect(upstream).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  ["token", 60],
+  ["proxy", 300],
+] as const)("counts a %s by itself if the database refuses", async (name, limit) => {
+  h.trouble = "refuses";
+  expect(await many(limit + 5, () => ASK[name]("1.1.1.1"))).toBe(limit);
+  expect((await ASK[name]("2.2.2.2")).status).toBe(200);
+  wait(600);
+  expect((await ASK[name]("1.1.1.1")).status).toBe(200);
+});
+
+it.each(["ai_user_usage", "ai_global_usage"])(
+  "says that the AI is not available if %s alone cannot be counted",
+  async (table) => {
+    await ASK.ai("ann");
+    h.db.exec(`DROP TABLE ${table}`);
+    const answer = await ASK.ai("ann");
+    expect([answer.status, await answer.json()]).toEqual([
+      503,
+      { error: AI_UNAVAILABLE, code: "ai_unavailable" },
+    ]);
+  },
+);
 
 it("lets a developer use the AI without the database", async () => {
   vi.stubEnv("TURSO_QUOTA_DB_URL", "");

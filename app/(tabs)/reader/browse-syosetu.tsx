@@ -1,3 +1,4 @@
+import { countOf } from "@/lib/describe-count";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { FlashList } from "@shopify/flash-list";
@@ -16,6 +17,8 @@ import {
   type NovelSearch,
   type SyosetuNovel,
 } from "@/lib/syosetu-api";
+import { nothingFound, whyNothingFound } from "@/lib/nothing-found";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface Found extends NovelSearch {
   query: string;
@@ -25,6 +28,8 @@ interface Found extends NovelSearch {
 let cached: Found | null = null;
 
 export default function BrowseSyosetuScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const params = useTextParams<{ q?: string }>();
   const initialQ = params.q ?? "";
@@ -83,12 +88,17 @@ export default function BrowseSyosetuScreen() {
     [router],
   );
 
-  useResultsAnnouncement(query, searching || !found ? null : found.total);
+  useResultsAnnouncement(
+    query,
+    searching || !found ? null : found.total,
+    undefined,
+    whyNothingFound(query),
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: SyosetuNovel }) => {
       const status = item.isComplete ? "Complete" : "Ongoing";
-      const chapters = `${item.totalChapters} chapters`;
+      const chapters = countOf(item.totalChapters, "chapter");
 
       return (
         <PressableCard onPress={() => handleNovelPress(item)} className="mb-2">
@@ -106,7 +116,7 @@ export default function BrowseSyosetuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="px-4 py-3">
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Input
           placeholder="Search novels..."
           accessibilityLabel="Search novels"
@@ -126,7 +136,7 @@ export default function BrowseSyosetuScreen() {
         data={found?.novels}
         keyExtractor={(item) => item.ncode}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingHorizontal: side }}
         ListHeaderComponent={
           searching ? (
             <View className="items-center py-8">
@@ -142,8 +152,8 @@ export default function BrowseSyosetuScreen() {
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
                 {found
-                  ? `Nothing was found for "${found.query}".`
-                  : "Search Syosetu (小説家になろう) for web novels."}
+                  ? nothingFound(found.query)
+                  : 'Search Syosetu (小説家になろう), where authors publish novels that are free to read.\nTry "猫" or "魔法"'}
               </Text>
             </View>
           ) : null

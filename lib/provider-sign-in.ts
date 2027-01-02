@@ -9,6 +9,7 @@ import {
 } from "@/lib/clerk-errors";
 import { env } from "@/lib/env";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
+import { noteNothingElsewhere } from "@/lib/nothing-elsewhere";
 
 export type Provider = "apple" | "google";
 export type SignIn = NonNullable<ReturnType<typeof useSignIn>["signIn"]>;
@@ -112,7 +113,11 @@ export async function sessionFromProvider(signIn: SignIn, signUp: SignUp): Promi
   const { status, error } = signIn.firstFactorVerification;
   if (status === "transferable") {
     const account = await answered(signUp, (r) => r.create({ transfer: true }));
-    if (account.status === "complete") return account.createdSessionId;
+    if (account.status === "complete") {
+      // As after a sign-up: before the session, as the sync begins with that.
+      if (account.createdUserId) await noteNothingElsewhere(account.createdUserId);
+      return account.createdSessionId;
+    }
     throw new SignInError(
       "Something that an account needs did not come with this sign-in. Please sign up with your email address and a password.",
     );

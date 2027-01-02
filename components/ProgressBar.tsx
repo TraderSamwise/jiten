@@ -34,7 +34,12 @@ export function StudyProgressBar({
   if (learnedPct <= 0 && learningPct <= 0) return null;
 
   return (
-    <View className="mt-2 h-1.5 flex-row rounded-full overflow-hidden bg-muted">
+    <View
+      role="img"
+      accessible
+      accessibilityLabel={`${learned} learned, ${learning} learning, ${Math.max(0, total - learned - learning)} new`}
+      className="mt-2 h-1.5 flex-row rounded-full overflow-hidden bg-muted"
+    >
       {learnedPct > 0 && <View className="bg-green-600" style={{ width: `${learnedPct}%` }} />}
       {learningPct > 0 && <View className="bg-yellow-500" style={{ width: `${learningPct}%` }} />}
     </View>

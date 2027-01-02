@@ -7,6 +7,11 @@ export type SortRow = { entry_id: number; kanji_literal: string | null };
 // SQLite variable-limit safety; matches the 500 cap used elsewhere in db/search.ts.
 const CHUNK = 500;
 
+/** Above every `list_rank`. */
+const AFTER_RANKED = 1_000_000;
+/** Words come before kanji, whose ranks are of another scale. */
+const BEFORE_KANJI = -2 * AFTER_RANKED;
+
 async function chunkedIn<T>(
   db: SQLite.SQLiteDatabase,
   sql: (placeholders: string) => string,
@@ -22,7 +27,7 @@ async function chunkedIn<T>(
 }
 
 /** Re-sort list rows by a dict-derived key (dict tables can't join list_entries).
- *  Ascending "most relevant first" (low heisig/strokes/rank, high word priority);
+ *  Ascending "most relevant first" (low heisig/strokes/rank);
  *  rows with no value for the mode (e.g. a word under Heisig) sort last. Stable. */
 export async function sortRowsByDictKey(
   dictDb: SQLite.SQLiteDatabase,
@@ -63,15 +68,19 @@ export async function sortRowsByDictKey(
     }
   }
 
-  // Words only carry a frequency notion (priority + common*50, the app's own score);
-  // negated so higher frequency yields a smaller value = earlier under ascending sort.
+  // By the place in the ready-made lists. Words that have none, or all with a dictionary before
+  // version 31, come after those by priority + common*50, which mostly says how short they are.
   if (wordIds.length && mode === "freq") {
-    const wrows = await chunkedIn<{ id: number; priority: number; common: number }>(
-      dictDb,
-      (ph) => `SELECT id, priority, common FROM entries WHERE id IN (${ph})`,
-      wordIds,
-    );
-    for (const w of wrows) wordVal.set(w.id, -(w.priority + w.common * 50));
+    const wrows = await chunkedIn<{
+      id: number;
+      priority: number;
+      common: number;
+      list_rank?: number | null;
+    }>(dictDb, (ph) => `SELECT * FROM entries WHERE id IN (${ph})`, wordIds);
+    for (const w of wrows) {
+      const place = w.list_rank ?? AFTER_RANKED - (w.priority + w.common * 50);
+      wordVal.set(w.id, BEFORE_KANJI + place);
+    }
   }
 
   const MISSING = Number.POSITIVE_INFINITY;

@@ -31,9 +31,15 @@ export const CREDITS: Credit[] = [
   },
   {
     source: "Wiktionary",
-    text: "Kanji origins from the English Wiktionary, shortened.",
+    text: "Kanji origins from the English Wiktionary, shortened, and the counters of some nouns.",
     licence: "CC BY-SA 4.0",
     url: "https://en.wiktionary.org/",
+  },
+  {
+    source: "Japanese Wikipedia",
+    text: "The counters of some nouns are from the article 助数詞 of the Japanese Wikipedia.",
+    licence: "CC BY-SA 4.0",
+    url: "https://ja.wikipedia.org/wiki/%E5%8A%A9%E6%95%B0%E8%A9%9E",
   },
   {
     source: "WordNet",
@@ -51,6 +57,12 @@ export const CREDITS: Credit[] = [
     text: "How often a name is read a given way was counted in Wikidata.",
     licence: "CC BY-SA 4.0",
     url: "https://www.wikidata.org/",
+  },
+  {
+    source: "Tatoeba",
+    text: "How often a word is used, and how often a form in kana, was counted in the Japanese sentences of Tatoeba and their index.",
+    licence: "CC BY 2.0 FR",
+    url: "https://tatoeba.org/",
   },
   {
     source: "Google Cloud Text-to-Speech",

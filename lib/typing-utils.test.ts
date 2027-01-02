@@ -3,6 +3,7 @@ import {
   romajiToKana,
   norm,
   toHira,
+  getAcceptedReadings,
   getTargetReading,
   getDisplayText,
   getEnglishGloss,
@@ -120,6 +121,20 @@ describe("getTargetReading", () => {
   test("returns empty string for entry with no kana", () => {
     const entry = makeEntry({ kana: [] });
     expect(getTargetReading(entry)).toBe("");
+  });
+});
+
+describe("getAcceptedReadings", () => {
+  test("has the reading that is shown first, and each once", () => {
+    const entry = makeEntry({
+      kanji: ["断トツ"],
+      kana: ["だんトツ", "ダントツ"],
+      glosses: ["best"],
+    });
+    entry.kana[0].common = false;
+    entry.senses[0].misc = "uk";
+    expect(getTargetReading(entry)).toBe("ダントツ");
+    expect(getAcceptedReadings(entry)).toEqual(["ダントツ", "だんトツ", "断トツ"]);
   });
 });
 

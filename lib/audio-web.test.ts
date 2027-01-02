@@ -7,6 +7,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SQLiteDatabase } from "expo-sqlite";
 
+vi.mock("@/db/dict-download", () => ({}));
+vi.mock("@/lib/confirm", () => ({}));
+
 let inClick = false;
 let elements: FakeAudio[] = [];
 const urls = new Map<string, Blob>();
@@ -95,7 +98,8 @@ beforeEach(async () => {
   URL.revokeObjectURL = (url) => void urls.delete(url);
   vi.resetModules();
   const { playEntryAudio } = await import("@/lib/audio");
-  play = (id) => playEntryAudio(db, id);
+  const { recordingsInFile } = await import("@/lib/recordings");
+  play = (id) => playEntryAudio(recordingsInFile(db), id);
 });
 afterEach(async () => {
   await wait(20);

@@ -170,7 +170,7 @@ export function MnemonicEditor({
             onPress={acceptAmbient}
             className="bg-green-600/15 rounded-full px-3 py-1"
           >
-            <Text className="text-sm text-green-700">
+            <Text className="text-sm text-green-800 dark:text-green-500">
               Link “{ambient.span.text}” → {ambient.candidate.keyword ?? ambient.candidate.target}
             </Text>
           </Pressable>
@@ -187,7 +187,7 @@ export function MnemonicEditor({
 
       <TextInput
         ref={inputRef}
-        className="text-base text-foreground bg-secondary/50 rounded-lg p-3 min-h-[80px]"
+        className="text-base text-foreground bg-secondary/50 rounded-lg p-3 min-h-[80px] placeholder:text-muted-foreground"
         value={text}
         onChangeText={setText}
         editable={!saving}
@@ -198,13 +198,12 @@ export function MnemonicEditor({
         textAlignVertical="top"
         placeholder="Write your mnemonic story..."
         accessibilityLabel="Mnemonic story"
-        placeholderTextColor="#999"
         autoFocus={autoFocus}
         onBlur={onBlur}
       />
 
       {primitives.length > 0 && (
-        <Text className="text-xs text-muted-foreground/70">
+        <Text className="text-xs text-muted-foreground">
           Tip: type “[” to link a primitive, or tap a green suggestion above.
         </Text>
       )}
@@ -220,7 +219,7 @@ export function MnemonicEditor({
         <Pressable
           onPress={() => onSave(text)}
           disabled={saving}
-          className="rounded-lg bg-blue-500 px-4 py-2 active:opacity-70"
+          className="rounded-lg bg-blue-600 px-4 py-2 active:opacity-70"
         >
           <Text className="text-sm font-medium text-white">{saving ? "Saving..." : "Save"}</Text>
         </Pressable>

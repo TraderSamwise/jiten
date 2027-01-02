@@ -7,7 +7,8 @@ import {
   type ContextSentenceRequestWord,
 } from "@/lib/context-sentences";
 import { surfaceReadings } from "@/lib/surface-readings";
-import { shouldHide } from "@/lib/tags";
+import { getTargetReading } from "@/lib/typing-utils";
+import { kanjiSpellingOf } from "@/lib/word-spelling";
 import type { DictEntry } from "@/db/types";
 
 const BATCH_SIZE = 5;
@@ -20,10 +21,8 @@ export interface ContextRound {
   readings: string[];
 }
 
-/** The kanji form the player will be reading — kana-only entries have nothing to read. */
-export function getContextHeadword(entry: DictEntry): string | null {
-  return entry.kanji.find((form) => !shouldHide(form.tags))?.text ?? null;
-}
+/** The kanji form the player will be reading. A word in kana has nothing to read: nobody meets 為る for する. */
+export const getContextHeadword = kanjiSpellingOf;
 
 /** Only entries written with kanji can be played. */
 export function toPlayableEntries(entries: DictEntry[]): DictEntry[] {
@@ -35,7 +34,7 @@ function toRequestWord(entry: DictEntry): ContextSentenceRequestWord | null {
   if (!word) return null;
   return {
     word,
-    reading: entry.kana[0]?.text ?? null,
+    reading: getTargetReading(entry) || null,
     glosses: entry.senses
       .flatMap((sense) => sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text))
       .slice(0, 6),

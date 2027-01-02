@@ -1,4 +1,4 @@
-import { AI_TOO_SLOW, AI_UNAVAILABLE, AI_UNUSABLE } from "../../lib/ai-errors";
+import { AI_TOO_SLOW, AI_UNAVAILABLE, AI_UNUSABLE, AI_USED_UP } from "../../lib/ai-errors";
 import { ApiError } from "./auth";
 
 const AI_FAILED = "The AI could not answer. Try again in a moment.";
@@ -20,14 +20,6 @@ const LASTING_REFUSALS = new Set([
 /** OpenAI did not take the request, whatever was in it, so the user is not charged for it. */
 export class OpenAiRefusedError extends ApiError {
   readonly name = "OpenAiRefusedError";
-
-  constructor(
-    status: number,
-    message: string,
-    readonly code?: "ai_unavailable",
-  ) {
-    super(status, message);
-  }
 }
 
 interface OpenAIResponseContent {
@@ -83,13 +75,21 @@ function errorOf(logPrefix: string, status: number, body: string): ApiError {
     // Not from the API itself, such as the error page of a host.
   }
   // The type is the broader of the two, and can be the only one that names the reason.
-  const isLasting =
+  const isUsedUp =
     status === 429 && [error?.code, error?.type].some((name) => LASTING_REFUSALS.has(String(name)));
-  const reason = isLasting
+  // The server's own key, place or model, which no user can have caused.
+  const isMisconfigured =
+    status === 401 ||
+    (status === 403 && error?.code !== "misalignment_policy_violation") ||
+    error?.code === "model_not_found";
+  const reason = isUsedUp
     ? "OpenAI refused: out of credit or at a spending limit"
-    : "OpenAI error";
+    : isMisconfigured
+      ? "OpenAI refused: the API key, the region or the model"
+      : "OpenAI error";
   console.error(`[${logPrefix}] ${reason}`, status, body.slice(0, 500));
-  if (isLasting) return new OpenAiRefusedError(503, AI_UNAVAILABLE, "ai_unavailable");
+  if (isUsedUp) return new OpenAiRefusedError(503, AI_USED_UP, "ai_unavailable");
+  if (isMisconfigured) return new OpenAiRefusedError(503, AI_UNAVAILABLE, "ai_unavailable");
   // Any other status can be the fault of what was asked, which must not be free to repeat.
   return status === 429 || status === 503
     ? new OpenAiRefusedError(502, AI_FAILED)
@@ -116,7 +116,7 @@ export async function createStructuredJson({
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     console.error(`[${logPrefix}] Missing OPENAI_API_KEY`);
-    throw new ApiError(500, "Server misconfigured");
+    throw new OpenAiRefusedError(503, AI_UNAVAILABLE, "ai_unavailable");
   }
 
   const response = await fetch("https://api.openai.com/v1/responses", {

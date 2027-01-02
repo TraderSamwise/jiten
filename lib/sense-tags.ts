@@ -59,6 +59,20 @@ const MISC_LABELS: Record<string, string> = {
   yoji: "four-character idiom",
 };
 
+/** JMnedict types of names, where they are called something else than as a remark on a word. */
+const NAME_LABELS: Record<string, string> = {
+  ...MISC_LABELS,
+  company: "company",
+  fem: "female name",
+  masc: "male name",
+  organization: "organization",
+  place: "place",
+  product: "product",
+  ship: "ship",
+  station: "station",
+  unclass: "name",
+};
+
 /** One label for several codes, whose difference the word itself shows (書く is `v5k`). */
 const all = (label: string, codes: string) =>
   Object.fromEntries(codes.split(" ").map((code) => [code, label]));
@@ -237,6 +251,30 @@ function labelsOf(codes: string | null | undefined, labels: Record<string, strin
 /** Readable labels for a sense's `misc` string, in the order the dictionary lists them. */
 export function formatSenseMisc(misc: string | null | undefined): string[] {
   return labelsOf(misc, MISC_LABELS);
+}
+
+const CRUDE_CODES = ["derog", "vulg"];
+const SLANG_CODES = ["sl", "net-sl", "m-sl"];
+
+const codesAmong = (misc: string | null | undefined, wanted: string[]) =>
+  (misc ?? "")
+    .split(",")
+    .map((code) => code.trim())
+    .filter((code) => wanted.includes(code));
+
+/** What has to be said of a sense wherever its meaning stands alone: "(derogatory, slang)", or nothing. */
+export function markOfSense(misc: string | null | undefined): string {
+  const codes = codesAmong(misc, [...CRUDE_CODES, ...SLANG_CODES]);
+  return codes.length > 0 ? `(${formatSenseMisc(codes.join(", ")).join(", ")})` : "";
+}
+
+export const isCrudeSense = (misc: string | null | undefined) =>
+  codesAmong(misc, CRUDE_CODES).length > 0;
+
+/** What a name is, such as "Place, surname", or null if that is not known. */
+export function formatNameTypes(types: string | null | undefined): string | null {
+  const label = labelsOf(types, NAME_LABELS).join(", ");
+  return label ? label[0].toUpperCase() + label.slice(1) : null;
 }
 
 /** Readable labels for a sense's `field` string. */

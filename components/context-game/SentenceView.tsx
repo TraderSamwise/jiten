@@ -3,19 +3,9 @@ import { View } from "react-native";
 
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { PENDING_LETTER } from "@/components/typing-colors";
+import { letterClass } from "@/components/typing-colors";
 import type { ContextSentence } from "@/lib/context-sentences";
 import { getKanjiColor, type CharStatus } from "@/lib/typing-utils";
-
-function statusColor(status: CharStatus | undefined): string {
-  return status === "correct"
-    ? "text-green-500"
-    : status === "wrong"
-      ? "text-red-500"
-      : status === "pending"
-        ? PENDING_LETTER
-        : "text-muted-foreground";
-}
 
 /**
  * The sentence with its target word picked out in red. Splitting on indexOf is
@@ -52,11 +42,7 @@ export function SentenceView({
   const readingChars = [...reading];
   const showReading = revealed || completed;
 
-  const targetColor = completed
-    ? correct
-      ? "text-green-500"
-      : "text-red-400"
-    : "text-red-500 dark:text-red-400";
+  const targetColor = completed ? letterClass(correct ? "correct" : "wrong") : "text-destructive";
 
   return (
     <View className="items-center gap-4">
@@ -76,7 +62,7 @@ export function SentenceView({
           {showReading ? (
             <View className="flex-row">
               {readingChars.map((char, i) => (
-                <Text key={i} className={`text-base ${statusColor(statuses[i])}`}>
+                <Text key={i} className={`text-base ${letterClass(statuses[i])}`}>
                   {char}
                 </Text>
               ))}
@@ -93,14 +79,7 @@ export function SentenceView({
               const color = completed
                 ? null
                 : getKanjiColor(surfaceChars, statuses, readingChars.length, i);
-              const colorClass =
-                color === "green"
-                  ? "text-green-500"
-                  : color === "red"
-                    ? "text-red-500"
-                    : color === "pending"
-                      ? PENDING_LETTER
-                      : targetColor;
+              const colorClass = letterClass(color, targetColor);
               return (
                 <Text key={i} className={`text-2xl font-bold ${colorClass}`}>
                   {char}

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Dimensions, Modal, Pressable, ScrollView, View, TextInput } from "react-native";
+import { Dimensions, Modal, ScrollView, View, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DialogBackground } from "@/components/ui/dialog";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { WrappedUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
@@ -141,6 +142,8 @@ export function BookmarkPopover({
     setLists((prev) => [...prev, list].sort((a, b) => a.name.localeCompare(b.name)));
     setNewListName("");
     setShowNewList(false);
+    // It was made for this word.
+    await toggleList(list.id);
   }
 
   const place = placeMenu({
@@ -169,9 +172,9 @@ export function BookmarkPopover({
             {showNewList ? (
               <View className="flex-row items-center gap-2 px-3 py-2 border-b border-border">
                 <TextInput
-                  className="flex-1 h-9 rounded-lg border border-border bg-background px-2 text-sm text-foreground"
+                  className="min-w-0 flex-1 h-9 rounded-lg border border-border bg-background px-2 text-sm text-foreground placeholder:text-muted-foreground"
                   placeholder="List name..."
-                  placeholderTextColor="#999"
+                  accessibilityLabel="List name"
                   value={newListName}
                   onChangeText={setNewListName}
                   editable={!creating}
@@ -206,6 +209,7 @@ export function BookmarkPopover({
                 <Pressable
                   key={list.id}
                   onPress={() => toggleList(list.id)}
+                  selected={isMember}
                   className="flex-row items-center gap-2 px-3 py-3"
                 >
                   <FolderOpen size={16} className="text-muted-foreground" />

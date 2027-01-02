@@ -126,6 +126,14 @@ p.o-midashi ruby rt {
   outline-offset: -1px;
 }
 
+/* In place of a picture. Drawn, as it is no text of the book, and no wider than a line of it. */
+.picture::after {
+  content: attr(data-words);
+  font-size: 0.8em;
+  line-height: 0;
+  opacity: 0.65;
+}
+
 /* Drawn, since a line without readings has no room for the browser's dots, and grows. Placed from
    the middle, as the box of some fonts is wider than their characters. */
 .bouten {
@@ -158,6 +166,23 @@ p.o-midashi ruby rt {
 .furigana-active .bouten ruby {
   -webkit-text-emphasis: none;
   text-emphasis: none;
+}
+
+/* Chrome alone puts the reading of a lowered word further out, if the line has another reading, and the
+   edge of the page cuts it. So that word goes back to where it was. Only Safari knows the font. */
+@supports (-webkit-appearance: none) and (not (-moz-appearance: none)) and
+  (not (font: -apple-system-body)) {
+  .furigana-active .bouten ruby {
+    vertical-align: 0.25em;
+    position: relative;
+    right: 0.25em;
+  }
+
+  .furigana-active h3 .bouten ruby,
+  .furigana-active p.o-midashi .bouten ruby {
+    vertical-align: 0.3em;
+    right: 0.3em;
+  }
 }
 
 /* The lines beside words in an Aozora download, all shown as a plain one. They are named for text
@@ -278,7 +303,7 @@ ruby.highlight {
   font-size: 28px;
   padding: 6px 16px;
   cursor: pointer;
-  opacity: 0.5;
+  opacity: 0.65;
   line-height: 1;
   -webkit-tap-highlight-color: transparent;
 }
@@ -287,19 +312,18 @@ ruby.highlight {
   opacity: 0.8;
 }
 
-#page-controls button:disabled {
+#page-controls button:disabled,
+#page-controls button[aria-disabled="true"] {
   opacity: 0.15;
   cursor: default;
 }
 
-#page-num {
+#page-controls #page-num {
+  padding: 0;
   font-size: 13px;
   font-family: -apple-system, "Helvetica Neue", sans-serif;
-  color: var(--reader-fg);
-  opacity: 0.4;
+  line-height: normal;
   user-select: none;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 
 #content::-webkit-scrollbar {

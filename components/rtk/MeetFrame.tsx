@@ -24,7 +24,7 @@ interface Props {
   story: string | null;
   generation: GenerationState;
   /**
-   * False only while the strokes tier is still arriving: the story is better
+   * False only until the primitives are read: the story is better
    * with the primitives, so it is worth a moment's wait. Generation itself does
    * not need them.
    */
@@ -189,7 +189,7 @@ export function MeetFrame({
   return (
     <StepPage>
       <View className="items-center">
-        <Text className="text-xs text-muted-foreground">Frame {frame.index}</Text>
+        <Text className="text-xs text-muted-foreground">Kanji {frame.index}</Text>
         <Text className="text-7xl text-foreground">{frame.literal}</Text>
         {keywordDraft === null ? (
           <Pressable
@@ -284,6 +284,13 @@ export function MeetFrame({
                 className="text-base text-foreground"
               />
             </View>
+          ) : canGenerate ? (
+            <Text className="text-center text-sm text-muted-foreground">
+              {primitives.length > 0
+                ? `Make up a short story that ties the parts to “${shown}”. `
+                : `Make up a short story that ties the shape of the kanji to “${shown}”. `}
+              Later you are shown that word and recall the kanji, and the story brings it back.
+            </Text>
           ) : null}
 
           {failed ? (
@@ -299,7 +306,7 @@ export function MeetFrame({
 
           <View className="flex-row gap-3">
             <Action
-              label={story ? "Edit it" : "Write it"}
+              label={story ? "Edit it" : "Write a story"}
               onPress={() => {
                 setAskedAfter(null);
                 setOpened((n) => n + 1);
@@ -307,7 +314,7 @@ export function MeetFrame({
             />
             <Action
               label="Generate"
-              hint={canGenerate ? undefined : "stroke data is loading…"}
+              hint={canGenerate ? undefined : "its parts are loading…"}
               primary={!story}
               disabled={!canGenerate || loading}
               onPress={() => {
@@ -324,7 +331,7 @@ export function MeetFrame({
               without one it is still a button, not a line of small print. */}
           <View className="flex-row">
             <Action
-              label={savingKeyword ? "Saving..." : story ? "Next frame" : "Skip for now"}
+              label={savingKeyword ? "Saving..." : story ? "Next kanji" : "Skip for now"}
               primary={!!story}
               onPress={() => leave(story ? onKeep : onSkip)}
             />

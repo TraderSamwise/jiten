@@ -1,12 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  View,
-  TextInput,
-  ScrollView,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-} from "react-native";
+import { View, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { useLocalSearchParams, useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -23,13 +16,17 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { GameTally } from "@/components/GameTally";
+import { countOf, describeKnown } from "@/lib/describe-count";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
   useWebBackdrop,
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
+import { GameNeedsAccount } from "@/components/GameNeedsAccount";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { RomajiHint } from "@/components/RomajiHint";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
@@ -46,12 +43,17 @@ import { useUserDb } from "@/db/user-provider";
 import { useContextSentences, toPlayableEntries } from "@/hooks/useContextSentences";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { playEntryAudio } from "@/lib/audio";
+import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { X, Settings, ChevronLeft, ChevronRight } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
-import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
+import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
+import { logPracticeEvent } from "@/lib/practice-logger";
+import { answerTime } from "@/lib/game-clock";
+import { useGameClock } from "@/hooks/useGameClock";
+import { useStoreGameSession } from "@/hooks/useStoreGameSession";
+import { useContainerWidth, useSidePadding } from "@/lib/use-container-width";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import type { CharStatus } from "@/lib/typing-utils";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
@@ -103,11 +105,12 @@ interface RoundAnswer {
 }
 
 function ContextGameScreen() {
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, recordings } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty } = useSync();
@@ -152,8 +155,9 @@ function ContextGameScreen() {
   const inputRef = useRef<TextInput>(null);
   const gameRef = useRef<View>(null);
   const isKanaInput = useRef(false);
+  const clock = useGameClock();
   const roundStartTime = useRef(0);
-  const sessionIdRef = useRef("");
+  const sessionRef = useRef<GameSession | null>(null);
   const sessionDirtyRef = useRef(false);
   const answeredRef = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -167,6 +171,7 @@ function ContextGameScreen() {
   revealedRef.current = revealed;
 
   const round = sentences.rounds[currentIndex];
+  usePrepareRecordings(playAudio, [round?.entry.id, sentences.rounds[currentIndex + 1]?.entry.id]);
   const canPlay = isSignedIn && !!env.API_BASE_URL;
   const currentAnswer = answers[currentIndex] ?? null;
   const answeredThisRound = currentAnswer !== null;
@@ -237,8 +242,8 @@ function ContextGameScreen() {
   // for the next batch shouldn't count as the player's response time. Skipped for
   // an answered sentence, which is being reviewed rather than played.
   useEffect(() => {
-    if (round && !answeredThisRound) roundStartTime.current = Date.now();
-  }, [round, answeredThisRound]);
+    if (round && !answeredThisRound) roundStartTime.current = clock.now();
+  }, [round, answeredThisRound, clock]);
 
   // The queue ran dry and nothing more is coming — that's the end of the round
   useEffect(() => {
@@ -251,7 +256,7 @@ function ContextGameScreen() {
       setPhase("select");
       return;
     }
-    setEndTime(Date.now());
+    setEndTime(clock.now());
     setPhase("done");
   }, [
     phase,
@@ -260,24 +265,15 @@ function ContextGameScreen() {
     sentences.rounds.length,
     sentences.error,
     answeredThisRound,
+    clock,
   ]);
 
-  useEffect(() => {
-    if (phase !== "done" || !drizzleDb || !listId || !sessionIdRef.current) return;
-    logSessionSummary(drizzleDb, {
-      sessionId: sessionIdRef.current,
-      listId,
-      practiceMode: "context_game",
-      startedAt: new Date(startTime).toISOString(),
-      durationMs: Date.now() - startTime,
-      totalItems: correctCount + assistedCount + incorrectCount,
-      correctCount,
-    })
-      .then(markDirty)
-      .catch(() => {});
-    // Logged once, when the round ends
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
+  useStoreGameSession(sessionRef, {
+    listId,
+    practiceMode: "context_game",
+    isDone: phase === "done",
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
+  });
 
   const startGame = useSingleRun(async () => {
     if (!dictDb || !listId) return;
@@ -295,7 +291,10 @@ function ContextGameScreen() {
     const playable = toPlayableEntries(ordered);
 
     if (playable.length === 0) {
-      setStartError("None of these words are written with kanji, so there's nothing to read.");
+      const isPartKnown = entries.length > 0 && entries.length < entryIds.length;
+      const reason = `None of ${isPartKnown ? "those" : "these words"} are written with kanji, so there's nothing to read.`;
+      if (entries.length === 0) setStartError(describeKnown(0));
+      else setStartError(isPartKnown ? `${describeKnown(entries.length)} ${reason}` : reason);
       return;
     }
 
@@ -311,7 +310,6 @@ function ContextGameScreen() {
     setAnswers({});
     answeredRef.current = false;
     setEndTime(0);
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
     setPhase("loading");
 
     try {
@@ -322,8 +320,9 @@ function ContextGameScreen() {
       return;
     }
 
-    setStartTime(Date.now());
-    roundStartTime.current = Date.now();
+    setStartTime(clock.now());
+    sessionRef.current = beginGameSession();
+    roundStartTime.current = clock.now();
     setPhase("playing");
     setTimeout(() => inputRef.current?.focus(), 200);
   });
@@ -389,6 +388,8 @@ function ContextGameScreen() {
     // Via the ref: the grace timer's closure predates an Enter press that revealed
     // the answer, and would otherwise log an assisted miss as a plain one.
     const wasAssisted = revealedRef.current;
+    const session = sessionRef.current;
+    if (session) countAnswer(session, { correct: isCorrect, assisted: wasAssisted });
     const target = round.sentence.targetReading;
     // Re-evaluated rather than read from state: the keystroke that got here set
     // that state in the same pass, so it hasn't landed yet.
@@ -424,13 +425,13 @@ function ContextGameScreen() {
         resetHour: dayResetHour,
         correct: isCorrect,
         assisted: wasAssisted,
-        responseMs: Date.now() - waited - roundStartTime.current,
+        responseMs: answerTime(clock.now() - roundStartTime.current, waited),
         typedAnswer: evaluation.converted,
-        sessionId: sessionIdRef.current,
+        sessionId: sessionRef.current?.id,
       }).catch(() => {});
     }
 
-    if (playAudio && audioDb) playEntryAudio(audioDb, round.entry.id);
+    if (playAudio && recordings) playEntryAudio(recordings, round.entry.id);
 
     scheduleAdvance(answerIndex);
   }
@@ -646,44 +647,38 @@ function ContextGameScreen() {
       )}
 
       {phase === "select" && (
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-          <GameSelectScreen
-            title="Read in Context"
-            subtitle="Type the reading of the highlighted word"
-            wordFilter={wordFilter}
-            selectedFilter={selectedFilter}
-            onFilterChange={setSelectedFilter}
-            onStart={startGame}
-            disabled={!canPlay}
-          >
-            <View className="gap-3 mb-6">
-              <SwitchRow
-                label="Show translation"
-                value={showEnglish}
-                onValueChange={setShowEnglish}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Audio on complete"
-                value={playAudio}
-                onValueChange={setPlayAudio}
-                labelClassName="text-base"
-              />
-            </View>
+        <GameSelectScreen
+          title="Read in Context"
+          subtitle="Type the reading of the highlighted word"
+          wordFilter={wordFilter}
+          selectedFilter={selectedFilter}
+          onFilterChange={setSelectedFilter}
+          onStart={startGame}
+          disabled={!canPlay}
+        >
+          <View className="gap-3 mb-6">
+            <SwitchRow
+              label="Show translation"
+              value={showEnglish}
+              onValueChange={setShowEnglish}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Audio on complete"
+              value={playAudio}
+              onValueChange={setPlayAudio}
+              labelClassName="text-base"
+            />
+          </View>
+          <RomajiHint />
 
-            {!canPlay && (
-              <Text className="text-sm text-destructive text-center mb-4">
-                Sentences are generated fresh each round, so this game needs you signed in and
-                online.
-              </Text>
-            )}
-            {startError && (
-              <AnnouncedText className="text-sm text-destructive text-center mb-4">
-                {startError}
-              </AnnouncedText>
-            )}
-          </GameSelectScreen>
-        </ScrollView>
+          {!canPlay && <GameNeedsAccount />}
+          {startError && (
+            <AnnouncedText className="text-sm text-destructive text-center mb-4">
+              {startError}
+            </AnnouncedText>
+          )}
+        </GameSelectScreen>
       )}
 
       {phase === "loading" && (
@@ -702,9 +697,9 @@ function ContextGameScreen() {
           <View className="flex-row items-center justify-between px-4 py-2">
             {total > 0 ? (
               <View className="flex-row items-center gap-1.5">
-                <Text className="text-sm font-medium text-green-500">{correctCount}</Text>
+                <Text className="text-sm font-medium text-success">{correctCount}</Text>
                 {assistedCount > 0 && (
-                  <Text className="text-sm font-medium text-yellow-500">+{assistedCount}</Text>
+                  <Text className="text-sm font-medium text-warning">+{assistedCount}</Text>
                 )}
                 <Text className="text-sm text-muted-foreground">/{total}</Text>
               </View>
@@ -765,6 +760,7 @@ function ContextGameScreen() {
                     return (
                       <View
                         key={i}
+                        className="overflow-hidden rounded-2xl border border-border bg-card"
                         style={{
                           position: "absolute",
                           left: i * slideDistance,
@@ -780,7 +776,7 @@ function ContextGameScreen() {
                             the keyboard leaves. The pan fails on vertical movement,
                             so this still gets the gesture. */}
                         <GestureScrollView
-                          className="flex-1 rounded-2xl border border-border bg-card"
+                          style={{ flex: 1 }}
                           contentContainerStyle={{
                             flexGrow: 1,
                             justifyContent: "center",
@@ -852,7 +848,7 @@ function ContextGameScreen() {
           >
             <TextInput
               ref={inputRef}
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg"
+              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg placeholder:text-muted-foreground"
               value={currentAnswer ? currentAnswer.typedRomaji : typedRomaji}
               onChangeText={handleInput}
               editable={!answeredThisRound && !!round}
@@ -867,7 +863,6 @@ function ContextGameScreen() {
               autoComplete="off"
               placeholder="Type the reading..."
               accessibilityLabel="Reading"
-              placeholderTextColor="#999"
             />
             {typedKana.length > 0 && !answeredThisRound && (
               <Text className="text-sm text-muted-foreground mt-2 text-center">{typedKana}</Text>
@@ -877,30 +872,24 @@ function ContextGameScreen() {
       )}
 
       {phase === "done" && (
-        <View className="flex-1 justify-center px-6">
+        <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
           <Text className="text-3xl font-bold text-foreground text-center mb-6">Done!</Text>
 
           <View className="items-center gap-2 mb-8">
             <Text className="text-lg text-muted-foreground">
-              {total} sentences in {Math.round(elapsedSeconds)}s
+              {countOf(total, "sentence")} in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
-              <Text className="text-2xl font-semibold text-green-500">{correctCount}</Text>
+              <Text className="text-2xl font-semibold text-success">{correctCount}</Text>
               {assistedCount > 0 && (
-                <Text className="text-2xl font-semibold text-yellow-500">+{assistedCount}</Text>
+                <Text className="text-2xl font-semibold text-warning">+{assistedCount}</Text>
               )}
               <Text className="text-2xl font-semibold text-muted-foreground">/{total}</Text>
             </View>
-            <View className="flex-row items-center gap-3">
-              <Text className="text-sm text-green-500">{correctCount} correct</Text>
-              {assistedCount > 0 && (
-                <Text className="text-sm text-yellow-500">{assistedCount} assisted</Text>
-              )}
-              <Text className="text-sm text-red-400">{incorrectCount} wrong</Text>
-            </View>
+            <GameTally correct={correctCount} assisted={assistedCount} wrong={incorrectCount} />
             {/* Set whenever a batch was dropped, so a short round is never unexplained */}
             {sentences.error && (
-              <Text className="text-sm text-yellow-500 text-center mt-2">
+              <Text className="text-sm text-warning text-center mt-2">
                 Some sentences couldn&apos;t be generated: {sentences.error}
               </Text>
             )}

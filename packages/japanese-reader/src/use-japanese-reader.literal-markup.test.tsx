@@ -54,8 +54,7 @@ setupMessageListener();
 
 /** A number from the settings the hook baked into the document. */
 function configField(html: string, name: string): number {
-  const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
-  return Number(new RegExp(`\\b${name}:(\\d+)`).exec(config)![1]);
+  return JSON.parse(/id="reader-config">(.*?)<\/script>/.exec(html)![1])[name];
 }
 
 const openingPosition = (html: string) =>

@@ -15,11 +15,12 @@ interface EntryOptions {
   pos?: string[];
   jlpt?: number | null;
   kanjiTags?: string[];
+  misc?: string;
 }
 
 function entry(
   id: number,
-  { kanji = null, kana = "かな", pos = ["n"], jlpt = null, kanjiTags = [] }: EntryOptions,
+  { kanji = null, kana = "かな", pos = ["n"], jlpt = null, kanjiTags = [], misc }: EntryOptions,
 ): DictEntry {
   return {
     id,
@@ -27,7 +28,7 @@ function entry(
     jlptLevel: jlpt,
     kanji: kanji ? [{ text: kanji, common: true, tags: kanjiTags }] : [],
     kana: [{ text: kana, romaji: null, common: true, tags: [] }],
-    senses: [{ partOfSpeech: pos, glosses: [{ lang: "eng", text: "gloss" }] }],
+    senses: [{ partOfSpeech: pos, glosses: [{ lang: "eng", text: "gloss" }], misc }],
     pitchAccents: [],
   } as unknown as DictEntry;
 }
@@ -42,6 +43,12 @@ describe("getFillBlankHeadword", () => {
 
   test("falls back to kana — a kana-only word is playable here", () => {
     expect(getFillBlankHeadword(entry(2, { kana: "たくさん" }))).toBe("たくさん");
+  });
+
+  test("is in kana for a word that usually is", () => {
+    expect(getFillBlankHeadword(entry(4, { kanji: "為る", kana: "する", misc: "uk" }))).toBe(
+      "する",
+    );
   });
 
   test("ignores search-only kanji forms", () => {

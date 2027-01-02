@@ -12,6 +12,7 @@ vi.mock("react-native", () => {
     Pressable: Box,
     ActivityIndicator: () => <i>busy</i>,
     Platform: {},
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("@/components/ui/text", () => ({
@@ -34,9 +35,9 @@ import { PrimitiveDetail } from "./PrimitiveDetail";
 const retryBackgroundDownloads = vi.fn();
 const databases = (db: object | null, state: string) => ({
   dictDb: {},
-  course: { frames: new Map(), db },
+  course: db && { frames: new Map(), db },
   isReady: true,
-  backgroundStatus: [{ key: "strokes", state }],
+  backgroundStatus: [{ key: "course", state }],
   retryBackgroundDownloads,
 });
 beforeEach(() => {
@@ -48,10 +49,10 @@ afterEach(cleanup);
 it("says whether its data is still to come or could not be loaded", () => {
   h.databases = databases(null, "downloading");
   const page = render(<PrimitiveDetail primitiveId={7} />);
-  expect(document.body.textContent).toContain("once its data is downloaded");
+  expect(document.body.textContent).toContain("The course is being downloaded.");
   h.databases = databases(null, "error");
   page.rerender(<PrimitiveDetail primitiveId={7} />);
-  expect(document.body.textContent).toContain("its data could not be loaded");
+  expect(document.body.textContent).toContain("The course could not be downloaded.");
   fireEvent.click(screen.getByText("Try again"));
   expect(retryBackgroundDownloads).toHaveBeenCalledOnce();
 });

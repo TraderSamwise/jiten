@@ -39,12 +39,13 @@ export interface FuriganaEntry {
   reading: string;
   kanjiPartLen: number;
   wordJlpt?: number;
-  irregularReading?: boolean;
   isName?: boolean;
   /** People with a name spelled so were seen so often that it stays before a word, 宮本 in 宮本家. */
   isNameSeenOften?: boolean;
   /** A name that can be a given name, 颯太, and not only a surname or a place. */
   isGivenName?: boolean;
+  /** Whether it can be a surname, 井上, whatever else it is: 清水 is a word too. */
+  isSurname?: boolean;
   isCounter?: boolean;
   /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
   isCountedWord?: boolean;
@@ -56,14 +57,22 @@ export interface FuriganaEntry {
   asSuffix?: string;
   /** Whether a word of the dictionary stands by itself, 昨日 and 彼女. Not on names and counts. */
   frontKind?: FrontKind;
+  /** How people are called whose name is a place too, にしみや for 西宮. */
+  asPerson?: string;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
   /** A common word as it is written, which a phrase may not cut in two. */
   isCommonWord?: boolean;
   /** A form of a common verb or adjective, 食べた, which keeps its kanji from the noun before it. */
   isVerbForm?: boolean;
+  /** The reading of the rare word that gave way, for `readingOfRareWordHere`: 越え in 山越え. */
+  rareReading?: string;
+  /** 指示す for 指示す and 指示せ, which are 指示 with する where べき, まい, れば or ん follows. */
+  verbLikeNoun?: string;
   /** The word that it is a form of where that has a short spelling, 動す. In 旋動した it is none. */
   shortSpelling?: string;
+  /** Why it is a form that depends on its place, 言はない, 近き and 知らん. In 助言はない it is none. */
+  formInPlace?: string;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";

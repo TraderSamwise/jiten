@@ -57,11 +57,13 @@ budget = (charOffset - startChar) + charsPerPage * 3
 slice = sliceContent(model, startChar, budget)
 ```
 
-The slice may start earlier and end later, at `slice.charOffset` and `slice.endChar`: a cut inside an indent or a ruby group would make the page count other characters than the model. A cut inside a paragraph would show it as two, so a paragraph of up to 1,000 characters is taken in whole, and a longer one is cut between its sentences. Those two are the positions given to the WebView.
+The slice may start earlier and end later, at `slice.charOffset` and `slice.endChar`: a cut inside an indent or a ruby group would make the page count other characters than the model. A cut inside a paragraph would show it as two, so a paragraph of up to 3,000 characters is taken in whole, and a longer one is always cut at the same ends of sentences, counted from its start. Markup is cut only where a line of it ends, and nothing of the cut shows: text of a slice goes on in the same block. Those two are the positions given to the WebView.
 
-**Forward prefetch**: When `pageRendered` reports a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left.
+**Forward prefetch**: When `pageRendered` reports fewer than five `pagesAhead`, or a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left. Only one piece is rendered at a time, as a late second one would cut off what came since. If it cannot be rendered, `onPartFailed` tells the app once, and the next press asks for it again. A press at the edge of what is loaded waits for the text behind it, in both directions: once that is there, the page turns once, and where it was not full only as far as the text that is new, so that nothing is passed over.
 
-**Backward prefetch**: When the user navigates to early pages, RN sends `setPrevContent` which calls `prependBackSlice()` — prepending earlier content to the right side of `#page` and adjusting the spacer/scroll to keep the current page stable.
+**Backward prefetch**: When the user navigates to early pages, RN sends `setPrevContent` which calls `prependBackSlice()` — prepending earlier content to the right side of `#page` and adjusting the spacer/scroll to keep the current page stable. It names the place that the content goes before (`endChar`), and the page takes none that would leave a gap. The first page of a book is the one that nothing shows before: a blank line, as Aozora's books begin with, is no page of its own.
+
+**Letting go**: 40 pages on, the page takes away what was read, but for the last 20 pages or more, and sends `frontLetGo` with the place where it begins now.
 
 ### Slice char offset tracking
 
@@ -71,13 +73,13 @@ The slice may start earlier and end later, at `slice.charOffset` and `slice.endC
 
 A report can cross on the bridge with a message that changes what it describes, so:
 
-- `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered` and `backPrefetchDone` send back the one the page holds. RN ignores a report about a slice it has replaced.
+- `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered`, `backPrefetchDone` and `frontLetGo` send back the one the page holds. RN ignores a report about a slice it has replaced.
 - Positions on the bridge are global, because a prepend moves local ones within the same slice.
 - `reloadContent` for a repaint sets `keepPlace`. The page then stays where it is if the new slice holds that place, because RN has yet to hear of a turn that is animating or on its way. Anything else goes to `targetLocalChar`.
 - `reloadContent` sets `repeatTurns` when RN has not listened to the page so far: a page that iOS ended starts again at the place the book was opened at, and RN then sends it where the reader is. Pages turned until that arrives are turned again from there. A jump does not ask for it.
 - `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
 - `isLastPage` means nothing after what is shown. It is measured, because a page opened at a place is off the page grid and the page number can round up to the last one early.
-- A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `placeWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
+- A book that ships its own ruby is sent as its own markup, in slices like any other. `placeWalker()` counts that as the model does: all but the readings, so `<rp>` text and line endings too. A tap and a drag give the place of a character by it (`placeOfChar()`), and not its number in the text that shows.
 
 ## Text Walker
 
@@ -190,20 +192,21 @@ A resize and a reload go the same way. Several in one frame are laid out once, a
 
 ## File Map
 
-| File                | Purpose                                                         |
-| ------------------- | --------------------------------------------------------------- |
-| `reader.css`        | Styles with template variables (`__BG__`, `__FG__`, etc.)       |
-| `src/index.ts`      | Init: DOM refs, event listeners, initial pagination + alignment |
-| `src/state.ts`      | Shared mutable state object                                     |
-| `src/pagination.ts` | Paginate, align, measure, navigate, prepend/replace content     |
-| `src/text.ts`       | TreeWalker, char offset resolution, text extraction             |
-| `src/bridge.ts`     | WebView ↔ RN message handler                                    |
-| `src/highlight.ts`  | Word highlight (CSS Custom Highlight API with span fallback)    |
-| `src/japanese.ts`   | Character classification, word boundary heuristics              |
-| `src/touch.ts`      | Touch/swipe gesture handling                                    |
-| `src/mouse.ts`      | Mouse drag-select (web)                                         |
-| `build.ts`          | esbuild script → `bundle.ts`                                    |
-| `bundle.ts`         | Built JS + CSS strings, imported by `reader-html.ts`            |
+| File                | Purpose                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `reader.css`        | Styles with template variables (`__BG__`, `__FG__`, etc.)                                     |
+| `src/index.ts`      | Init: DOM refs, event listeners, initial pagination + alignment                               |
+| `src/state.ts`      | Shared mutable state object                                                                   |
+| `src/pagination.ts` | Paginate, align, measure, navigate, prepend/replace content                                   |
+| `src/text.ts`       | TreeWalker, char offset resolution, text extraction                                           |
+| `src/bridge.ts`     | WebView ↔ RN message handler                                                                  |
+| `src/drag.ts`       | The selection that a mouse or a finger makes, which stays with its characters as text arrives |
+| `src/highlight.ts`  | Word highlight (CSS Custom Highlight API with span fallback)                                  |
+| `src/japanese.ts`   | Character classification, word boundary heuristics                                            |
+| `src/touch.ts`      | Touch/swipe gesture handling                                                                  |
+| `src/mouse.ts`      | Mouse drag-select (web)                                                                       |
+| `build.ts`          | esbuild script → `bundle.ts`                                                                  |
+| `bundle.ts`         | Built JS + CSS strings, imported by `reader-html.ts`                                          |
 
 ### RN-side files
 

@@ -11,17 +11,18 @@ import {
   placeNow,
   shipsOwnRuby,
   sliceContent,
+  type BookFormat,
   type TextFormat,
   type TextModel,
 } from "@tradersamwise/jiten-reader-core";
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
 import { truncateHtmlAtVisibleChars } from "./html-slice";
 import {
-  type BookmarkAnalysis,
   type BookmarkPlacements,
-  analyseHtmlForBookmarks,
+  type PageAnalysis,
+  analysePage,
   bookmarksInsideSpan,
-  matchAnalysedBookmarks,
+  matchPage,
 } from "./bookmarks";
 import {
   applyFuriganaToHtml,
@@ -38,7 +39,7 @@ import { hasFuriganaActive, hasInjectedFuriganaActive } from "./furigana-active"
 import { furiganaReadingCandidates, type FuriganaReadingCandidate } from "./furigana-pins";
 import type { FuriganaMatchLevel, ReaderFuriganaRule } from "./furigana-types";
 import {
-  autoLookupWithOffset,
+  autoLookupInText,
   autoSelectionLookup,
   nameLookup,
   nameLookupWithOffset,
@@ -47,6 +48,8 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
+import { NEAR, shownText, textAround } from "./person-names";
+import { prepareWordCosts } from "./word-boundaries";
 import type {
   LookupResult,
   ReaderBookRecord,
@@ -57,24 +60,21 @@ import type {
   ReaderViewRef,
 } from "./types";
 
+/** Shown too when the furigana of an open book change, so the words are not of opening one. */
 type ReaderLoadStage = "preparing" | "parsing" | "generatingPages" | "generatingFurigana";
 
 const READER_LOAD_STAGE_META: Record<ReaderLoadStage, { title: string; detail: string }> = {
-  preparing: { title: "Preparing reader", detail: "Loading book data" },
-  parsing: { title: "Parsing book", detail: "Reading and normalizing content" },
-  generatingPages: {
-    title: "Generating pages",
-    detail: "Building the current reading slice",
-  },
-  generatingFurigana: {
-    title: "Generating furigana",
-    detail: "Applying reading annotations",
-  },
+  preparing: { title: "Preparing the book", detail: "This takes a moment" },
+  parsing: { title: "Preparing the book", detail: "Reading the text" },
+  generatingPages: { title: "Preparing the book", detail: "Laying out the pages" },
+  generatingFurigana: { title: "Adding furigana", detail: "Finding how the kanji are read" },
 };
 
 const READER_LOAD_STEP_DURATION_MS = 1000;
 /** What a reload or a crash of the page can lose. Pages turned faster are saved together. */
 const READ_PROGRESS_FLUSH_MS = 250;
+/** After so many pages a jump was meant, and its way back goes. */
+const TURNS_TO_READ_ON = 3;
 const READER_LOAD_DISMISS_DELAY_MS = 220;
 const SLICE_RENDER_CACHE_LIMIT = 48;
 const TAP_TOOLTIP_FALLBACK_MS = 1000;
@@ -135,6 +135,11 @@ export interface UseJapaneseReaderOptions {
   isDark: boolean;
   initialLookupMode?: ReaderLookupMode;
   onMissingCapabilityWarning?: (message: string) => void;
+  /**
+   * A press did not turn the page, as the text after or before it could not be rendered. Each further
+   * press tries again, and is not told of until a part has been there in between.
+   */
+  onPartFailed?: (part: "next" | "previous", error: unknown) => void;
 }
 
 export interface UseJapaneseReaderResult {
@@ -164,6 +169,11 @@ export interface UseJapaneseReaderResult {
   dismissJumpSlider: () => void;
   jumpPercent: number;
   jumpToPercent: (percent: number) => Promise<void>;
+  /** Where the book was read before a jump, in percent. Gone once some pages were turned since. */
+  wayBack: string | null;
+  goWayBack: () => Promise<void>;
+  /** Another number each time somebody tries to turn a page past the last one, and 0 once they left it. */
+  timesPastEnd: number;
   createSettingsDraft: () => JapaneseReaderSettingsDraft;
   applySettingsDraft: (draft: JapaneseReaderSettingsDraft) => void;
   patchBook: (patch: Partial<ReaderBookRecord>) => void;
@@ -214,11 +224,21 @@ interface PageSlice {
   id: number;
   startChar: number;
   endChar: number;
-  html: string;
+  /** Each as it was rendered, by where it starts in the book. */
+  pieces: { startChar: number; html: string }[];
   hasFurigana: boolean;
   /** From asking for the content before this slice until the page has it. */
   backPrefetching: boolean;
+  /** While the content after this slice is rendered: a second one would cut off what came since. */
+  nextPrefetching: boolean;
+  /** At the edge of this slice a press waits for the part behind it. */
+  turnAwaited: "next" | "previous" | null;
 }
+
+/** So many pages before the loaded text begins or ends, more is asked for, in time for fast turns. */
+const PAGES_AHEAD_OF_EDGE = 5;
+
+const htmlOf = (slice: PageSlice | null) => slice?.pieces.map(({ html }) => html).join("") ?? "";
 
 function warnOnce(key: string, message: string, onWarning?: (message: string) => void) {
   if (warnedKeys.has(key)) return;
@@ -375,6 +395,7 @@ export function useJapaneseReader({
   isDark,
   initialLookupMode = "auto",
   onMissingCapabilityWarning,
+  onPartFailed,
 }: UseJapaneseReaderOptions): UseJapaneseReaderResult {
   const { dictDb, extendedDb = null, bookmarks, furiganaPins } = backend;
   const {
@@ -400,6 +421,17 @@ export function useJapaneseReader({
   const [copied, setCopied] = useState(false);
   const [lookupMode, setLookupMode] = useState<ReaderLookupMode>(initialLookupMode);
   const [showJumpSlider, setShowJumpSlider] = useState(false);
+  const [timesPastEnd, setTimesPastEnd] = useState(0);
+  const lastTimePastEndRef = useRef(0);
+  /** The place that a jump left, and the pages turned since. */
+  const [left, showLeft] = useState<{ charOffset: number; turns: number } | null>(null);
+  const leftRef = useRef(left);
+  /** A jump left the book finished there, and it is so again on the way back. */
+  const finishedAtRef = useRef<number | null>(null);
+  const setLeft = useCallback((next: typeof left) => {
+    leftRef.current = next;
+    showLeft(next);
+  }, []);
   const [hasSourceFurigana, setHasSourceFurigana] = useState(false);
   const [loadingState, setLoadingState] = useState<ReaderLoadingState>({
     runId: 0,
@@ -423,7 +455,7 @@ export function useJapaneseReader({
   /** What the document's own HTML holds, and so what it shows whenever it boots. */
   const bootSliceRef = useRef<PageSlice | null>(null);
   const documentReadyRef = useRef(false);
-  const formatRef = useRef<TextFormat>("plain");
+  const formatRef = useRef<BookFormat>("plain");
   const kanjiSetRef = useRef<FuriganaKanjiSet | null>(null);
   const hasSourceFuriganaRef = useRef(false);
   const furiganaEntryCacheRef = useRef<Map<string, FuriganaEntry | null>>(new Map());
@@ -451,6 +483,8 @@ export function useJapaneseReader({
   const wasSavedHereRef = useRef(false);
   const progressFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlightPlacementRequestRef = useRef(0);
+  /** The latest look-up. A long press counts for the highlight, but looks nothing up. */
+  const lookupRef = useRef(0);
   const pendingTapTooltipRef = useRef<{
     placementId: number;
     text: string;
@@ -474,13 +508,13 @@ export function useJapaneseReader({
   const bookmarkPlacementsRef = useRef<BookmarkPlacements[]>([]);
   /**
    * The matcher's reading of the page it last read, so that saving a word
-   * repaints instead of re-reading. Only the HTML can invalidate it: the
-   * analysis does not know what is bookmarked.
+   * repaints instead of re-reading, and text that arrives is read alone. Only
+   * the HTML can invalidate it: it does not know what is bookmarked.
    */
   const bookmarkAnalysisRef = useRef<{
     html: string;
     dictDb: ReaderSqlDb;
-    analysis: BookmarkAnalysis;
+    analysis: PageAnalysis;
   } | null>(null);
   /** Readings this book has been told to use, keyed on the run the page spells. */
   const furiganaPinsRef = useRef<ReadonlyMap<string, string>>(new Map());
@@ -512,6 +546,10 @@ export function useJapaneseReader({
     readerNameFurigana,
     sourceFuriganaEnabled,
   ]);
+
+  useEffect(() => {
+    prepareWordCosts();
+  }, []);
 
   useEffect(() => {
     bookmarkMembershipRef.current = bookmarks ?? null;
@@ -775,7 +813,7 @@ export function useJapaneseReader({
   }, []);
 
   const syncBookmarkHighlights = useCallback(
-    async (contentHtml = sliceRef.current?.html ?? "") => {
+    async (contentHtml = htmlOf(sliceRef.current)) => {
       const token = ++bookmarkHighlightRequestRef.current;
       // Dropped first: between a slice swapping and the matcher returning, a
       // tap would otherwise be answered from the slice that just left.
@@ -792,14 +830,15 @@ export function useJapaneseReader({
       }
 
       const cached = bookmarkAnalysisRef.current;
+      const earlier = cached?.dictDb === dictDb ? cached : null;
       const analysis =
-        cached && cached.html === contentHtml && cached.dictDb === dictDb
-          ? cached.analysis
-          : await analyseHtmlForBookmarks(dictDb, contentHtml);
+        earlier?.html === contentHtml
+          ? earlier.analysis
+          : await analysePage(dictDb, contentHtml, earlier?.analysis);
       if (bookmarkHighlightRequestRef.current !== token) return;
       bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
 
-      const { placements } = matchAnalysedBookmarks(analysis, membership);
+      const placements = matchPage(analysis, membership);
       const runs = placements.map(({ run, spans }) => ({ run, spans }));
       bookmarkPlacementsRef.current = placements;
       readerViewRef.current?.postMessage(
@@ -807,30 +846,6 @@ export function useJapaneseReader({
       );
     },
     [dictDb],
-  );
-
-  const renderPreformattedReaderContent = useCallback(
-    async ({
-      rawContent,
-      sourceDefault,
-      showNames,
-      showCounters,
-      ruleLevels,
-    }: {
-      rawContent: string;
-      sourceDefault: boolean;
-      showNames: boolean;
-      showCounters: boolean;
-      ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>;
-    }) => {
-      const hasFuri = hasFuriganaActive(sourceDefault, showNames, showCounters, ruleLevels, true);
-      // A book that ships its own ruby never reaches applyFuriganaToHtml, so a
-      // pin on one of its words has to be applied to that ruby directly, and
-      // before the rest is taken away: a pin shows with all furigana off.
-      const content = applyFuriganaPinsToSourceRuby(rawContent, furiganaPinsRef.current, hasFuri);
-      return { content, hasFuri: hasFuri || furiganaPinsRef.current.size > 0 };
-    },
-    [],
   );
 
   const getBaseSliceHtml = useCallback(
@@ -984,7 +999,7 @@ export function useJapaneseReader({
       sliceText: string;
       startChar: number;
       charCount: number;
-      format: TextFormat;
+      format: BookFormat;
       hasFuri: boolean;
       sourceDefault: boolean;
       ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>;
@@ -992,6 +1007,18 @@ export function useJapaneseReader({
       includeNames: boolean;
       onStage?: (stage: ReaderLoadStage) => void;
     }) => {
+      if (format === "html") {
+        // No dictionary is asked for it. A pin is put on the book's own ruby before the rest of
+        // that is taken away: it shows with all furigana off.
+        const showsOwn = hasFuriganaActive(
+          sourceDefault,
+          includeNames,
+          includeCounters,
+          ruleLevels,
+          true,
+        );
+        return applyFuriganaPinsToSourceRuby(sliceText, furiganaPinsRef.current, showsOwn);
+      }
       const baseSlice = getBaseSliceHtml({ sliceText, startChar, charCount, format });
       const furiganaSlice = await getFuriganaSliceHtml({
         baseHtml: baseSlice.html,
@@ -1061,6 +1088,13 @@ export function useJapaneseReader({
     });
   }, [applyPinChange, bookId, furiganaPins]);
 
+  const closeFuriganaPinSheet = useCallback(() => {
+    furiganaPinRequestRef.current++;
+    setFuriganaPinTarget(null);
+    // The press painted the run it was asking about. Nothing else clears it.
+    readerViewRef.current?.postMessage(JSON.stringify({ type: "clearHighlight" }));
+  }, []);
+
   /**
    * A long press asked what this run should read as. Open the sheet at once —
    * the gesture has to feel like it did something — and fill it when the
@@ -1080,19 +1114,24 @@ export function useJapaneseReader({
       });
       const candidates = await furiganaReadingCandidates(run, dictDb, extendedDb, {
         currentReading: currentReading.length > 0 ? currentReading : null,
+      }).catch((err) => {
+        console.warn("[reader] could not look up the readings", err);
+        return null;
       });
       if (requestId !== furiganaPinRequestRef.current) return;
+      if (!candidates) {
+        closeFuriganaPinSheet();
+        lookupRef.current++;
+        setLookupResults([]);
+        setLookupLoading(false);
+        setLookupError("The readings could not be loaded. Please try again.");
+        setShowLookupPopup(true);
+        return;
+      }
       setFuriganaPinTarget((prev) => (prev && prev.run === run ? { ...prev, candidates } : prev));
     },
-    [dictDb, extendedDb, furiganaPins],
+    [closeFuriganaPinSheet, dictDb, extendedDb, furiganaPins],
   );
-
-  const closeFuriganaPinSheet = useCallback(() => {
-    furiganaPinRequestRef.current++;
-    setFuriganaPinTarget(null);
-    // The press painted the run it was asking about. Nothing else clears it.
-    readerViewRef.current?.postMessage(JSON.stringify({ type: "clearHighlight" }));
-  }, []);
 
   const cycleLookupMode = useCallback(() => {
     setLookupMode((prev) => {
@@ -1114,12 +1153,40 @@ export function useJapaneseReader({
     );
   }, [isDark]);
 
+  const isPartFailureToldRef = useRef(false);
+  const onPartFailedRef = useRef(onPartFailed);
+  useEffect(() => {
+    onPartFailedRef.current = onPartFailed;
+    return () => {
+      // Nobody waits for it in a book that is closed.
+      onPartFailedRef.current = undefined;
+    };
+  }, [onPartFailed]);
+  /** Only where a press had no effect: parts are asked for before they are needed, and then again. */
+  const tellPartFailed = useCallback(
+    ({ turnAwaited }: PageSlice, part: "next" | "previous", error: unknown) => {
+      if (turnAwaited !== part || isPartFailureToldRef.current) return;
+      isPartFailureToldRef.current = true;
+      onPartFailedRef.current?.(part, error);
+    },
+    [],
+  );
+
   const newSlice = useCallback(
-    (content: Pick<PageSlice, "startChar" | "endChar" | "html" | "hasFurigana">): PageSlice => ({
-      ...content,
-      id: ++lastSliceIdRef.current,
-      backPrefetching: false,
-    }),
+    ({
+      html,
+      ...content
+    }: Pick<PageSlice, "startChar" | "endChar" | "hasFurigana"> & { html: string }): PageSlice => {
+      isPartFailureToldRef.current = false;
+      return {
+        ...content,
+        pieces: [{ startChar: content.startChar, html }],
+        id: ++lastSliceIdRef.current,
+        backPrefetching: false,
+        nextPrefetching: false,
+        turnAwaited: null,
+      };
+    },
     [],
   );
 
@@ -1149,7 +1216,7 @@ export function useJapaneseReader({
       readerViewRef.current?.postMessage(
         JSON.stringify({
           type: "reloadContent",
-          html: slice.html,
+          html: htmlOf(slice),
           sliceId: slice.id,
           fontSize: size,
           sliceCharOffset: slice.startChar,
@@ -1161,7 +1228,7 @@ export function useJapaneseReader({
           hasFurigana: slice.hasFurigana,
         }),
       );
-      void syncBookmarkHighlights(slice.html);
+      void syncBookmarkHighlights(htmlOf(slice));
     },
     [syncBookmarkHighlights],
   );
@@ -1252,6 +1319,8 @@ export function useJapaneseReader({
       } else {
         scrollPosRef.current = jumpTo;
         pendingReadCompleteRef.current = false;
+        // Here, as a repaint can have taken the place of the way back that was pressed.
+        if (leftRef.current?.charOffset === jumpTo) setLeft(null);
       }
       reloadRef.current = null;
       postReload(
@@ -1260,7 +1329,7 @@ export function useJapaneseReader({
         { repaint: jumpTo === null },
       );
     },
-    [abandonReload, newSlice, postReload, renderSliceHtml, updateReaderLoadStage],
+    [abandonReload, newSlice, postReload, renderSliceHtml, setLeft, updateReaderLoadStage],
   );
 
   const flushReadingProgress = useCallback(async () => {
@@ -1438,6 +1507,9 @@ export function useJapaneseReader({
         };
         // Only with the document that shows it: until then the place is that of the page before.
         const takePlace = (charOffset: number, totalChars: number) => {
+          setLeft(null);
+          finishedAtRef.current = null;
+          setTimesPastEnd(0);
           scrollPosRef.current = charOffset;
           totalCharsRef.current = totalChars;
           wasSavedHereRef.current = false;
@@ -1447,116 +1519,85 @@ export function useJapaneseReader({
           loadedBookSignatureRef.current = { bookId, rawContent };
         };
 
-        if (hasRubyTags) {
-          modelRef.current = null;
-          hasSourceFuriganaRef.current = true;
-          setHasSourceFurigana(true);
-          updateReaderLoadStage(activeLoad.token, activeLoad.stages, "generatingPages");
-          const markup = parseStoredBook(nextBook.source, rawContent);
-          const charOffset = placeNow(markup, nextBook.source, rawContent, nextBook, 0);
-          const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent: markup.rawText,
-            sourceDefault,
-            showNames,
-            showCounters,
-            ruleLevels,
-          });
-          if (overtaken()) return;
-          await saveConvertedPlace(charOffset, markup.totalChars);
-          if (overtaken()) return;
-          const bootSlice = newSlice({
-            startChar: 0,
-            endChar: 0,
-            html: content,
-            hasFurigana: hasFuri,
-          });
-          const readerHtml = generateReaderHtml(content, {
-            fontSize: fontSizeRef.current,
-            isDark: currentIsDark,
-            targetLocalChar: charOffset,
-            sliceId: bootSlice.id,
-            hasFurigana: hasFuri,
-            pageAnimations: currentPageAnimations,
-          });
-          appliedTransformSettingsRef.current = transformSnapshot;
-          takePlace(charOffset, markup.totalChars);
-          openDocument(bootSlice, readerHtml);
-        } else {
-          updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
-          const model = parseStoredBook(nextBook.source, rawContent);
-          const format = model.format as TextFormat;
-          const hasSource = hasReadings(model.rawText, format);
-          hasSourceFuriganaRef.current = hasSource;
-          setHasSourceFurigana(hasSource);
+        updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
+        const model = parseStoredBook(nextBook.source, rawContent);
+        const { format } = model;
+        const hasSource = format === "html" || hasReadings(model.rawText, format);
+        hasSourceFuriganaRef.current = hasSource;
+        setHasSourceFurigana(hasSource);
 
-          const screen = Dimensions.get("window");
-          const hasFuri = hasFuriganaActive(
-            sourceDefault,
-            showNames,
-            showCounters,
-            ruleLevels,
-            hasSource,
-            pins.size > 0,
+        const screen = Dimensions.get("window");
+        const hasFuri = hasFuriganaActive(
+          sourceDefault,
+          showNames,
+          showCounters,
+          ruleLevels,
+          hasSource,
+          pins.size > 0,
+        );
+        const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
+
+        const charOffset = placeNow(model, nextBook.source, rawContent, nextBook, cpp * 10);
+        const from = Math.max(0, charOffset - cpp * 10);
+        const slice = sliceContent(model, from, charOffset - from + cpp * 3);
+        const { charOffset: startChar, endChar } = slice;
+        const targetLocalChar = charOffset - startChar;
+
+        modelRef.current = model;
+        formatRef.current = format;
+
+        if (
+          !dictDb &&
+          !hasRubyTags &&
+          hasInjectedFuriganaActive(showNames, showCounters, ruleLevels, false)
+        ) {
+          warnOnce(
+            "missing-dictdb-furigana",
+            "Injected furigana requested, but no dictionary backend was provided. Reader will render without injected furigana.",
+            onMissingCapabilityWarning,
           );
-          const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
-
-          const charOffset = placeNow(model, nextBook.source, rawContent, nextBook, cpp * 10);
-          const from = Math.max(0, charOffset - cpp * 10);
-          const slice = sliceContent(model, from, charOffset - from + cpp * 3);
-          const { charOffset: startChar, endChar } = slice;
-          const targetLocalChar = charOffset - startChar;
-
-          modelRef.current = model;
-          formatRef.current = format;
-
-          if (!dictDb && hasInjectedFuriganaActive(showNames, showCounters, ruleLevels, false)) {
-            warnOnce(
-              "missing-dictdb-furigana",
-              "Injected furigana requested, but no dictionary backend was provided. Reader will render without injected furigana.",
-              onMissingCapabilityWarning,
-            );
-          }
-
-          const injectedFuriganaSet = dictDb
-            ? await buildInjectedFuriganaKanjiSet(dictDb, ruleLevels, showNames, showCounters)
-            : null;
-          if (overtaken()) return;
-          kanjiSetRef.current = injectedFuriganaSet;
-          furiganaEntryCacheRef.current.clear();
-          updateReaderLoadStage(activeLoad.token, activeLoad.stages, "generatingPages");
-          const sliceHtml = await renderSliceHtml({
-            sliceText: slice.text,
-            startChar,
-            charCount: slice.text.length,
-            format,
-            hasFuri,
-            sourceDefault,
-            ruleLevels,
-            includeCounters: showCounters,
-            includeNames: showNames,
-            onStage: (stage) => updateReaderLoadStage(activeLoad.token, activeLoad.stages, stage),
-          });
-          if (overtaken()) return;
-          await saveConvertedPlace(charOffset, model.totalChars);
-          if (overtaken()) return;
-          const bootSlice = newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri });
-
-          const readerHtml = generateReaderHtml(sliceHtml, {
-            fontSize: fontSizeRef.current,
-            isDark: currentIsDark,
-            targetLocalChar,
-            sliceId: bootSlice.id,
-            sliceCharOffset: startChar,
-            loadedEndChar: endChar,
-            totalChars: model.totalChars,
-            hasFurigana: hasFuri,
-            pageAnimations: currentPageAnimations,
-          });
-          // The document reports its position only once it has laid itself out.
-          takePlace(charOffset, model.totalChars);
-          appliedTransformSettingsRef.current = transformSnapshot;
-          openDocument(bootSlice, readerHtml);
         }
+
+        const readingDb = transformSnapshot.dictDb;
+        const injectedFuriganaSet = readingDb
+          ? await buildInjectedFuriganaKanjiSet(readingDb, ruleLevels, showNames, showCounters)
+          : null;
+        if (overtaken()) return;
+        kanjiSetRef.current = injectedFuriganaSet;
+        furiganaEntryCacheRef.current.clear();
+        updateReaderLoadStage(activeLoad.token, activeLoad.stages, "generatingPages");
+        const sliceHtml = await renderSliceHtml({
+          sliceText: slice.text,
+          startChar,
+          charCount: slice.text.length,
+          format,
+          hasFuri,
+          sourceDefault,
+          ruleLevels,
+          includeCounters: showCounters,
+          includeNames: showNames,
+          onStage: (stage) => updateReaderLoadStage(activeLoad.token, activeLoad.stages, stage),
+        });
+        if (overtaken()) return;
+        await saveConvertedPlace(charOffset, model.totalChars);
+        if (overtaken()) return;
+        const bootSlice = newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri });
+
+        const readerHtml = generateReaderHtml(sliceHtml, {
+          fontSize: fontSizeRef.current,
+          isDark: currentIsDark,
+          targetLocalChar,
+          sliceId: bootSlice.id,
+          sliceCharOffset: startChar,
+          loadedEndChar: endChar,
+          totalChars: model.totalChars,
+          hasFurigana: hasFuri,
+          pageAnimations: currentPageAnimations,
+        });
+        // The document reports its position only once it has laid itself out.
+        takePlace(charOffset, model.totalChars);
+        appliedTransformSettingsRef.current = transformSnapshot;
+        openDocument(bootSlice, readerHtml);
 
         await bookSource.markOpened?.(bookId);
       } finally {
@@ -1570,13 +1611,13 @@ export function useJapaneseReader({
     clearBaseAndTransformCaches,
     dictDb,
     extendedDb,
+    setLeft,
     finishReaderLoad,
     furiganaPins,
     getRuleLevelsCacheKey,
     newSlice,
     onMissingCapabilityWarning,
     openDocument,
-    renderPreformattedReaderContent,
     renderSliceHtml,
     updateReaderLoadStage,
   ]);
@@ -1592,37 +1633,20 @@ export function useJapaneseReader({
     // repeats it nor mistakes the page for the one it is replacing.
     appliedTransformSettingsRef.current = nextSnapshot;
     (async () => {
-      const hasRubyTags = shipsOwnRuby(book.source, rawContent);
       const load = beginReaderLoad(
         buildReaderLoadSequence({
-          needsParsing: !hasRubyTags,
+          needsParsing: !shipsOwnRuby(book.source, rawContent),
           needsFurigana: true,
         }),
       );
       try {
-        if (hasRubyTags) {
-          updateReaderLoadStage(load.token, load.stages, "generatingPages");
-          const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent: parseStoredBook(book.source, rawContent).rawText,
-            sourceDefault: sourceFuriganaEnabled,
-            showNames: readerNameFurigana,
-            showCounters: readerCounterFurigana,
-            ruleLevels: furiganaRuleLevels,
-          });
-          postReload(
-            newSlice({ startChar: 0, endChar: 0, html: content, hasFurigana: hasFuri }),
-            scrollPosRef.current,
-            { repaint: true },
-          );
-          return;
-        }
-
         if (!modelRef.current) return;
         clearFuriganaCaches();
         const epoch = furiganaEpochRef.current;
-        const kanjiSet = dictDb
+        const readingDb = nextSnapshot.dictDb;
+        const kanjiSet = readingDb
           ? await buildInjectedFuriganaKanjiSet(
-              dictDb,
+              readingDb,
               furiganaRuleLevels,
               readerNameFurigana,
               readerCounterFurigana,
@@ -1653,7 +1677,6 @@ export function useJapaneseReader({
     newSlice,
     postReload,
     reloadAtChar,
-    renderPreformattedReaderContent,
     furiganaRuleLevels,
     readerCounterFurigana,
     readerNameFurigana,
@@ -1690,8 +1713,23 @@ export function useJapaneseReader({
     readerViewRef.current?.focus();
   }, [clearPendingTapTooltip]);
 
+  /** The text of the book around `place`, where the tapped `line` is. Asked only where a name may be a person. */
+  const textNearTap = useCallback((line: string, place: number): string => {
+    const model = modelRef.current;
+    if (!model || !sliceRef.current) return "";
+    // Twice as far, as a place also counts what is no text, such as line breaks in markup.
+    const reach = line.length + 2 * NEAR;
+    const from = Math.max(0, place - reach);
+    const { text, charOffset } = sliceContent(model, from, place + reach - from);
+    const format = formatRef.current;
+    const shown = shownText(format === "html" ? text : bookTextToHtml(text, format));
+    return textAround(shown, line, place - charOffset);
+  }, []);
+
   const handleMessage = useCallback(
     async (data: string) => {
+      /** Once a popup waits for what is looked up. */
+      let endLookup = () => {};
       try {
         const msg = JSON.parse(data);
 
@@ -1725,6 +1763,14 @@ export function useJapaneseReader({
           if (isNameMode && !extendedDb) return;
           if ((currentLookupMode === "word" || isAutoMode) && !dictDb) return;
 
+          const lookup = ++lookupRef.current;
+          endLookup = () => {
+            // Another tap has taken its place.
+            if (lookupRef.current !== lookup) return;
+            setLookupResults([]);
+            setLookupLoading(false);
+            setLookupError("The look-up failed. Please try again.");
+          };
           setLookupResults([]);
           setLookupLoading(true);
           setLookupError(null);
@@ -1745,9 +1791,11 @@ export function useJapaneseReader({
               found = names.length;
               setLookupResults(names);
             } else if (isAutoMode) {
+              const line = (msg.prefix || "") + text + (msg.suffix || "");
               const results = await autoSelectionLookup(text, dictDb!, extendedDb, {
                 prefix: msg.prefix || "",
                 suffix: msg.suffix || "",
+                textNear: () => textNearTap(line, msg.place),
               });
               found = results.length;
               setLookupResults(results);
@@ -1787,10 +1835,13 @@ export function useJapaneseReader({
                 ? await nameLookupWithOffset(text, tapOffset, extendedDb!, nameModeStarts)
                 : await nameLookup(text, extendedDb!)
               : isAutoMode
-                ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
+                ? await autoLookupInText(text, tapOffset, dictDb!, extendedDb, () =>
+                    textNearTap(text, msg.place),
+                  )
                 : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 
             setLookupResults(results);
+            endLookup = () => setLookupLoading(false);
             appendBookmarkedWordsInSpan(
               placementId,
               tapOffset,
@@ -1837,6 +1888,15 @@ export function useJapaneseReader({
           setShowLookupPopup(true);
         } else if (msg.type === "scroll") {
           if (msg.sliceId !== sliceRef.current?.id) return;
+          if (msg.charOffset !== scrollPosRef.current) {
+            setTimesPastEnd(0);
+            // Not while a jump is on its way, which may fail.
+            if (leftRef.current && reloadRef.current?.jumpTo == null) {
+              const turns = leftRef.current.turns + 1;
+              const isBack = msg.charOffset === leftRef.current.charOffset;
+              setLeft(turns < TURNS_TO_READ_ON && !isBack ? { ...leftRef.current, turns } : null);
+            }
+          }
           scrollPosRef.current = msg.charOffset;
           const finished = isBookFinished({
             isLastPageOfWindow: !!msg.isLastPage,
@@ -1845,8 +1905,9 @@ export function useJapaneseReader({
           });
           // A finished book opened where more of it fits after its place has not been unread.
           const staysFinished =
-            lastPersistedReadCompleteRef.current &&
-            msg.charOffset === lastPersistedCharOffsetRef.current;
+            (lastPersistedReadCompleteRef.current &&
+              msg.charOffset === lastPersistedCharOffsetRef.current) ||
+            msg.charOffset === finishedAtRef.current;
           pendingReadCompleteRef.current = finished || staysFinished;
           const flushMode = getReaderProgressFlushMode({
             initialScrollHandled: initialScrollFiredRef.current,
@@ -1864,8 +1925,13 @@ export function useJapaneseReader({
           if (!model || !slice || msg.sliceId !== slice.id) return;
           const epoch = furiganaEpochRef.current;
           const outdated = () => epoch !== furiganaEpochRef.current || slice !== sliceRef.current;
+          slice.turnAwaited = msg.turnAwaited ?? null;
           const pageEnd = msg.lastCharOffset + 1;
-          if (pageEnd < model.totalChars && pageEnd >= slice.endChar) {
+          const isNear = msg.pagesAhead !== undefined && msg.pagesAhead < PAGES_AHEAD_OF_EDGE;
+          const isNextDue =
+            slice.endChar < model.totalChars && (isNear || pageEnd >= slice.endChar);
+          if (isNextDue && !slice.nextPrefetching) {
+            slice.nextPrefetching = true;
             const hasFuri =
               kanjiSetRef.current != null ||
               hasFuriganaActive(
@@ -1878,7 +1944,7 @@ export function useJapaneseReader({
               );
             const screen = Dimensions.get("window");
             const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
-            const nextSlice = sliceContent(model, pageEnd, cpp * 3);
+            const nextSlice = sliceContent(model, slice.endChar, cpp * 3);
             const { charOffset: nextStart, endChar: newEnd } = nextSlice;
             const nextHtml = await renderSliceHtml({
               sliceText: nextSlice.text,
@@ -1890,15 +1956,26 @@ export function useJapaneseReader({
               ruleLevels: furiganaRuleLevelsRef.current,
               includeCounters: readerCounterFuriganaRef.current,
               includeNames: readerNameFuriganaRef.current,
-            });
+            })
+              .catch((error) => {
+                if (!outdated()) tellPartFailed(slice, "next", error);
+                throw error;
+              })
+              .finally(() => (slice.nextPrefetching = false));
             if (outdated()) return;
+            isPartFailureToldRef.current = false;
             slice.endChar = newEnd;
             // The WebView deletes everything after this character before it
             // appends, so the matcher's copy is cut at the same place. Left
             // whole it would describe a paragraph the page no longer shows,
             // and a bookmark placement is keyed by the text of its run.
-            slice.html =
-              truncateHtmlAtVisibleChars(slice.html, nextStart - slice.startChar) + nextHtml;
+            const before = slice.pieces.filter(({ startChar }) => startChar < nextStart);
+            const last = before.pop();
+            if (last) {
+              const html = truncateHtmlAtVisibleChars(last.html, nextStart - last.startChar);
+              before.push({ ...last, html });
+            }
+            slice.pieces = [...before, { startChar: nextStart, html: nextHtml }];
             readerViewRef.current?.postMessage(
               JSON.stringify({
                 type: "setNextContent",
@@ -1911,7 +1988,7 @@ export function useJapaneseReader({
           }
 
           const localPage = msg.localPage ?? 1;
-          if (localPage <= 2 && slice.startChar > 0 && !slice.backPrefetching) {
+          if (localPage <= PAGES_AHEAD_OF_EDGE && slice.startChar > 0 && !slice.backPrefetching) {
             slice.backPrefetching = true;
             const hasFuri =
               kanjiSetRef.current != null ||
@@ -1926,45 +2003,55 @@ export function useJapaneseReader({
             const screen = Dimensions.get("window");
             const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
             const from = Math.max(0, slice.startChar - cpp * 10);
-            const backSlice = sliceContent(model, from, slice.startChar - from);
-            const backStart = backSlice.charOffset;
-            const backChars = slice.startChar - backStart;
-            if (backChars > 0) {
-              const backHtml = await renderSliceHtml({
-                sliceText: backSlice.text,
-                startChar: backStart,
-                charCount: backSlice.text.length,
-                format: formatRef.current,
-                hasFuri,
-                sourceDefault: sourceFuriganaEnabledRef.current,
-                ruleLevels: furiganaRuleLevelsRef.current,
-                includeCounters: readerCounterFuriganaRef.current,
-                includeNames: readerNameFuriganaRef.current,
-              }).catch((error) => {
-                slice.backPrefetching = false;
-                throw error;
-              });
-              if (outdated()) {
-                slice.backPrefetching = false;
-                return;
-              }
-              slice.html = backHtml + slice.html;
-              slice.startChar = backStart;
-              readerViewRef.current?.postMessage(
-                JSON.stringify({
-                  type: "setPrevContent",
-                  html: backHtml,
-                  charCount: backChars,
-                }),
-              );
-              void syncBookmarkHighlights();
-            } else {
+            const end = slice.startChar;
+            const { text, charOffset: startChar } = sliceContent(model, from, end - from);
+            const html = await renderSliceHtml({
+              sliceText: text,
+              startChar,
+              charCount: text.length,
+              format: formatRef.current,
+              hasFuri,
+              sourceDefault: sourceFuriganaEnabledRef.current,
+              ruleLevels: furiganaRuleLevelsRef.current,
+              includeCounters: readerCounterFuriganaRef.current,
+              includeNames: readerNameFuriganaRef.current,
+            }).catch((error) => {
               slice.backPrefetching = false;
+              if (!outdated()) tellPartFailed(slice, "previous", error);
+              throw error;
+            });
+            // The page may have let go meanwhile of what this goes before.
+            if (outdated() || slice.startChar !== end || startChar >= end) {
+              slice.backPrefetching = false;
+              return;
             }
+            isPartFailureToldRef.current = false;
+            slice.pieces.unshift({ startChar, html });
+            slice.startChar = startChar;
+            readerViewRef.current?.postMessage(
+              JSON.stringify({
+                type: "setPrevContent",
+                html,
+                charCount: end - startChar,
+                endChar: end,
+              }),
+            );
+            void syncBookmarkHighlights();
           }
         } else if (msg.type === "backPrefetchDone") {
           const slice = sliceRef.current;
           if (slice && msg.sliceId === slice.id) slice.backPrefetching = false;
+        } else if (msg.type === "frontLetGo") {
+          const slice = sliceRef.current;
+          if (!slice || msg.sliceId !== slice.id) return;
+          slice.pieces = slice.pieces.filter(({ startChar }) => startChar >= msg.startChar);
+          slice.startChar = msg.startChar;
+        } else if (msg.type === "pastEnd") {
+          if (msg.sliceId !== sliceRef.current?.id || reloadRef.current?.jumpTo != null) return;
+          setTimesPastEnd(++lastTimePastEndRef.current);
+          // A book that was opened at its end has turned no page to it.
+          pendingReadCompleteRef.current = true;
+          scheduleReadingProgressFlush(true);
         } else if (msg.type === "percentTap") {
           setShowJumpSlider(true);
         } else if (msg.type === "ready") {
@@ -1973,23 +2060,16 @@ export function useJapaneseReader({
           // moved or been repainted since, re-seed it, or the reader jumps back.
           // Until that lands it reports where it was opened, which is ignored.
           if (msg.sliceId !== sliceRef.current?.id) {
-            if (modelRef.current) {
-              sliceRef.current = null;
-              await reloadAtChar();
-              return;
-            }
-            // With no model there is nothing to render again: send it again.
-            const slice = sliceRef.current;
-            if (slice) {
-              sliceRef.current = null;
-              postReload(slice, scrollPosRef.current, { repaint: true });
-              return;
-            }
-            settleForBootSlice();
+            sliceRef.current = null;
+            await reloadAtChar();
+            return;
           }
           void syncBookmarkHighlights();
         }
-      } catch {}
+      } catch (err) {
+        console.warn("[reader] could not handle a message of the page", err);
+        endLookup();
+      }
     },
     [
       appendBookmarkedWordsInSpan,
@@ -2000,11 +2080,14 @@ export function useJapaneseReader({
       openFuriganaPinSheet,
       postReload,
       reloadAtChar,
+      setLeft,
       renderSliceHtml,
       scheduleReadingProgressFlush,
       scheduleTapTooltipFallback,
       settleForBootSlice,
       syncBookmarkHighlights,
+      tellPartFailed,
+      textNearTap,
     ],
   );
 
@@ -2012,11 +2095,8 @@ export function useJapaneseReader({
   // to a fresh document that still carries the open-time position.
   const handleDocumentTerminated = useCallback(() => {
     documentReadyRef.current = false;
-    // With no model the content cannot be rendered again. Under a new id it is
-    // not what the document boots with, so "ready" sends it.
-    const held = sliceRef.current;
-    sliceRef.current = held && !modelRef.current ? newSlice(held) : null;
-  }, [newSlice]);
+    sliceRef.current = null;
+  }, []);
 
   const handleCopy = useCallback(() => {
     if (!copyTooltip) return;
@@ -2106,27 +2186,54 @@ export function useJapaneseReader({
   const jumpPercent = useMemo(() => {
     const totalChars = totalCharsRef.current;
     if (totalChars <= 0) return 0;
-    return Math.round((scrollPosRef.current / totalChars) * 100);
+    const percent = Math.round((scrollPosRef.current / totalChars) * 100);
+    return pendingReadCompleteRef.current ? percent : Math.min(99, percent);
   }, [showJumpSlider, loadingState.runId]);
+
+  const jumpTo = useCallback(
+    async (charOffset: number) => {
+      setTimesPastEnd(0);
+      // Where it was going may have been saved already, and it may fail.
+      await reloadAtChar({ jumpTo: charOffset }).finally(() => scheduleReadingProgressFlush());
+    },
+    [reloadAtChar, scheduleReadingProgressFlush],
+  );
 
   const jumpToPercent = useCallback(
     async (percent: number) => {
       setShowJumpSlider(false);
       const totalChars = totalCharsRef.current;
       if (totalChars <= 0) return;
+      // Of two jumps in a row, the first one left the place where the book was read.
+      const before = leftRef.current;
+      const from = before?.charOffset ?? scrollPosRef.current;
       const charOffset = Math.round((percent / 100) * totalChars);
-      if (modelRef.current) {
-        // Where it was going may have been saved already, and it may fail.
-        await reloadAtChar({ jumpTo: charOffset }).finally(() => scheduleReadingProgressFlush());
-      } else if (sliceRef.current) {
-        // Under a new id, so that what the page reports before it moves is ignored.
-        scrollPosRef.current = charOffset;
-        pendingReadCompleteRef.current = false;
-        postReload(newSlice(sliceRef.current), charOffset);
+      if (!before) finishedAtRef.current = pendingReadCompleteRef.current ? from : null;
+      const left = charOffset === from ? null : { charOffset: from, turns: 0 };
+      setLeft(left);
+      try {
+        await jumpTo(charOffset);
+      } catch (error) {
+        // An earlier jump may not have landed either, as this one took its place.
+        const isThere = before?.charOffset === scrollPosRef.current;
+        if (leftRef.current === left) setLeft(isThere ? null : before);
+        throw error;
       }
     },
-    [newSlice, postReload, reloadAtChar, scheduleReadingProgressFlush],
+    [jumpTo, setLeft],
   );
+
+  const goWayBack = useCallback(async () => {
+    const left = leftRef.current;
+    if (!left) return;
+    await jumpTo(left.charOffset).finally(() => {
+      // Another jump can have overtaken it, and then failed. Or it failed itself, and so did the
+      // one that it is to undo.
+      if (leftRef.current === left && scrollPosRef.current === left.charOffset) setLeft(null);
+    });
+  }, [jumpTo, setLeft]);
+
+  const wayBack = left && ((left.charOffset / totalCharsRef.current) * 100).toFixed(1);
 
   return {
     book,
@@ -2159,6 +2266,9 @@ export function useJapaneseReader({
     dismissJumpSlider: () => setShowJumpSlider(false),
     jumpPercent,
     jumpToPercent,
+    wayBack,
+    goWayBack,
+    timesPastEnd,
     createSettingsDraft,
     applySettingsDraft,
     patchBook: (patch) => setBook((prev) => (prev ? { ...prev, ...patch } : prev)),

@@ -124,9 +124,27 @@ function linkTemplate(name: string, params: Params): string {
   const tail = hasLang || name.startsWith("ja-") ? last : alt;
   if (glyph === "-") return LANGUAGES[params.positional[0]] ?? HOLE;
   const gloss = params.named.t || params.named.gloss || tail || "";
-  const shown = term((hasLang && alt) || glyph, gloss);
+  const { pref = "", suf = "" } = params.named; // as in 《玉篇》
+  const named = term((hasLang && alt) || glyph);
+  const shown = named && term(pref + named + suf, gloss);
   if (!shown) return HOLE;
   return name === "noncog" ? `unrelated to ${shown}` : shown;
+}
+
+/** `{{jiajie|雲|to say|sc=雨|scm=rain}}`, in the words of that template. */
+function borrowedFor(params: Params): string {
+  const [glyph = "", meaning] = params.positional;
+  const original = term(glyph);
+  const part = term(params.named.sc ?? "", params.named.scm);
+  return [
+    `${LIUSHU.j} – the character was subsequently borrowed for a near-homophone`,
+    meaning && ` meaning “${meaning}”`,
+    original && `, and the original meaning came to be represented by ${original}`,
+    original && part && `, through the addition of a semantic component ${part}`,
+    ".",
+  ]
+    .filter(Boolean)
+    .join("");
 }
 
 /** `{{obor|zh|ja|鰯|t=sardine}}`: from the second language into the first. */
@@ -150,6 +168,7 @@ function renderTemplate(body: string): string {
   const [first = "", second] = params.positional;
 
   if (lower === "han compound") return hanCompound(params) || HOLE;
+  if (lower === "jiajie") return borrowedFor(params);
   if (lower === "liushu") return decap(LIUSHU[first] ?? HOLE, params);
   if (lower === "han simp") {
     const from = term(first);
@@ -278,13 +297,24 @@ const UNSAYABLE = new RegExp(`[${HOLE}{}|]|\\[\\[|\\]\\]|https?:|&#?\\w+;|<\\/?[
 /** Far above the longest of the 3,000 frames. Anybody can edit the pages that the server reads. */
 const MAX_LENGTH = 20_000;
 
-/** Brackets with a hole. Each try ends at the next bracket, or an unclosed one would take minutes. */
-const ASIDE = new RegExp(`\\s?\\([^()${HOLE}]*${HOLE}[^()]*\\)`, "g");
+/**
+ * Brackets with a hole; of one that the page does not close, up to a hole that ends the sentence.
+ * Each try ends at the next bracket, or an unclosed one would take minutes.
+ */
+const ASIDE = new RegExp(
+  `\\s?\\([^()${HOLE}]*${HOLE}(?:[^()]*\\)|(?:[^().\\n]*${HOLE})?(?=\\.(?:\\s|$)))`,
+  "g",
+);
+/** "An ancient form recorded in Shuowen as", with a picture of it: that it is recorded is enough. */
+const AS_PICTURED = new RegExp(
+  `(\\brecorded in (?:the )?[A-Z][a-z]+(?: [A-Z][a-z]+){0,3}) as ${HOLE}(?=\\s*[.;])`,
+  "g",
+);
 
 /** What comes before the first sentence that cannot be said. */
 function untilHole(text: string): string {
   // In brackets it is an aside, which nobody misses.
-  const whole = text.replace(ASIDE, "");
+  const whole = text.replace(ASIDE, "").replace(AS_PICTURED, "$1");
   const at = whole.search(UNSAYABLE);
   if (at === -1) return whole;
   const said = whole.slice(0, at);

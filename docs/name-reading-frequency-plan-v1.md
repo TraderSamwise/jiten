@@ -279,7 +279,7 @@ sanity line matches the numbers recorded above.
   against the `ext-db-version` key in AsyncStorage (`db/dict-download.ts:627`).
   `isExtendedReady(version)` returning false is what triggers the re-download —
   **no app-side migration exists or should be added.**
-- Rebuild and publish with `scripts/publish-dict.sh`.
+- Rebuild and publish with `yarn publish:dict`.
 
 Gate: the rebuilt DB is within ~3 MB of the old one, and a spot query returns
 the expected counts.

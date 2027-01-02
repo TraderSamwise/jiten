@@ -1,3 +1,4 @@
+import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 import { isElsewhereError } from "./web-lock";
 
 /**
@@ -12,6 +13,17 @@ export function isClosedUserDbConnectionError(err: unknown): boolean {
   );
 }
 
+const userDbErrors = new WeakSet<object>();
+
+/** Notes that the user's own database gave it, for only that one may ever be offered a reset. */
+export const noteUserDbError = (err: unknown) => void userDbErrors.add(Object(err));
+
+/** Also as the cause of Drizzle's error around it. */
+export const isUserDbError = (err: unknown) =>
+  [err, (err as { cause?: unknown } | null | undefined)?.cause].some((e) =>
+    userDbErrors.has(Object(e)),
+  );
+
 /**
  * The browser's quota or the disk is used up. Native cannot tell: it drops the reason.
  * Also as the cause of Drizzle's error around it.
@@ -22,11 +34,21 @@ export function isStorageFullError(err: unknown): boolean {
 }
 
 /** Says nothing of the data here, as a hard sync may be about to clear it, or have done so. */
-export const SERVER_FULL_MESSAGE = "The sync server is full.";
+const SERVER_FULL_MESSAGE =
+  "Your space in the cloud is full, so nothing new can be stored there. Please write to us: the address is on the support page.";
 
 /** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
 export const isServerFullError = (err: unknown) =>
-  isStorageFullError(err) && err instanceof Error && err.name.startsWith("Libsql");
+  err instanceof Error &&
+  err.name.startsWith("Libsql") &&
+  (isStorageFullError(err) || (err as { code?: unknown }).code === "SQLITE_FULL");
+
+/** What the user is told if the cloud takes nothing new from them, or null for any other error. */
+export function serverRefusalMessage(err: unknown): string | null {
+  if (isServerFullError(err)) return SERVER_FULL_MESSAGE;
+  // The host's word once the reads or writes of the month are used up.
+  return (err as { code?: unknown } | null)?.code === "BLOCKED" ? SYNC_UNAVAILABLE : null;
+}
 
 /** SQLite met a page that makes no sense. Also as the cause of Drizzle's error around it. */
 export function isDamageError(err: unknown): boolean {

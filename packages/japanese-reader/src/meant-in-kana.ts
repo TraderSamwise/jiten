@@ -28,6 +28,15 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
     { meant: "何て", before: /[でにを、]$/, after: /^(?:言|い[うっいわ]|読|呼|書)/ },
     { meant: "" },
   ],
+  // "Must not", but 遺憾 in いかんながら and 如何 in 結果いかんで and 結果のいかんに.
+  いかん: [
+    {
+      meant: "行かん",
+      before:
+        /(?:^|[^ぁ-ん\p{Script=Han}]|[はがてでとばも]|きゃ|ちゃ|じゃ|なら|納得|合点|わけに|うまく|上手く)$/u,
+      after: /^(?!せん|とも|なが|なく|に|を|が(?!な))/,
+    },
+  ],
   とる: [
     { meant: "摂る", before: /(?:食|食事|栄養|水分|睡眠|ご飯|ごはん)[をはも]$/ },
     { meant: "取る" },
@@ -45,6 +54,8 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
       before: /の$|(?<!早く|はやく|もう|よく|近く|そう|どう|こう)(?<=[るたいぬくう])$/,
     },
   ],
+  // Not 五徳, a trivet.
+  ごとく: [{ meant: "如く" }],
   いつか: [{ meant: "何時か", before: /(?:^|[^月])$/ }],
   つく: [
     { meant: "吐く", before: new RegExp(`(?:嘘|噓|うそ|ウソ|息(?!子)|悪態)${NEAR}`) },
@@ -61,8 +72,11 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
   おごる: [{ meant: "奢る", before: /(?:^|[^に])$/, after: /^(?!こと|者)/ }],
   がち: [{ meant: "勝ち" }],
   かむ: [{ meant: "擤む", before: new RegExp(`(?:鼻|はな)${NEAR}`) }, { meant: "噛む" }],
-  // Not 思いわずらう and 心をわずらう.
-  わずらう: [{ meant: "患う", before: /(?:^|[^いきちにみり寝])(?<!心を|末を)$/ }],
+  // 煩う in 思いわずらう and 心をわずらう.
+  わずらう: [
+    { meant: "患う", before: /(?:^|[^いきちにみり寝])(?<!心を|末を)$/ },
+    { meant: "煩う" },
+  ],
   // Not 天才とうたわれる.
   うたう: [{ meant: "歌う", before: /(?:^|[^と])$/ }],
   たつ: [{ meant: "経つ", before: LENGTH_OF_TIME }],

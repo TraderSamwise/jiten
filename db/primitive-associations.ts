@@ -68,20 +68,20 @@ export const BACKFILL_FLAG = "assoc_index_backfilled_v1";
  */
 async function writeNoteAssociations(
   userDb: WrappedUserDb,
-  strokesDb: SQLite.SQLiteDatabase | null,
+  courseDb: SQLite.SQLiteDatabase | null,
   literal: string,
   mnemonic: string | null,
 ): Promise<void> {
   // Can't recompute without the primitives — leave existing rows intact, and have the
   // index made anew once they are there.
-  if (mnemonic && !strokesDb) {
+  if (mnemonic && !courseDb) {
     await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [BACKFILL_FLAG]);
     return;
   }
   await userDb.runAsync("DELETE FROM primitive_note_assoc WHERE literal = ?", [literal]);
-  if (!mnemonic || !strokesDb) return;
+  if (!mnemonic || !courseDb) return;
 
-  const primitives = await getPrimitivesForKanjiAsync(strokesDb, literal);
+  const primitives = await getPrimitivesForKanjiAsync(courseDb, literal);
   const targets = primitives.map(targetForPrimitive).filter((t): t is string => t != null);
   if (targets.length === 0) return;
 
@@ -112,21 +112,21 @@ async function writeNoteAssociations(
  */
 export async function updateAssociationsForNote(
   userDb: WrappedUserDb,
-  strokesDb: SQLite.SQLiteDatabase | null,
+  courseDb: SQLite.SQLiteDatabase | null,
   literal: string,
   mnemonic: string | null,
 ): Promise<void> {
-  await writeNoteAssociations(userDb, strokesDb, literal, mnemonic);
+  await writeNoteAssociations(userDb, courseDb, literal, mnemonic);
 }
 
 /** Rebuild the entire index from all stored mnemonics (initial population). */
 export async function rebuildAllAssociations(
   userDb: WrappedUserDb,
-  strokesDb: SQLite.SQLiteDatabase | null,
+  courseDb: SQLite.SQLiteDatabase | null,
 ): Promise<void> {
   // Without the primitives tier we can't rebuild — leave the existing index intact
-  // rather than wiping it while strokes is merely still downloading.
-  if (!strokesDb) return;
+  // rather than wiping it while the course is merely still downloading.
+  if (!courseDb) return;
   const notes = await userDb.getAllAsync<{ literal: string; mnemonic: string }>(
     "SELECT literal, mnemonic FROM user_kanji_notes WHERE mnemonic IS NOT NULL AND mnemonic != '' AND deleted_at IS NULL",
   );
@@ -135,7 +135,7 @@ export async function rebuildAllAssociations(
   // only set after this resolves).
   await userDb.runAsync("DELETE FROM primitive_note_assoc");
   for (const note of notes) {
-    await writeNoteAssociations(userDb, strokesDb, note.literal, note.mnemonic);
+    await writeNoteAssociations(userDb, courseDb, note.literal, note.mnemonic);
   }
 }
 

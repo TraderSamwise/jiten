@@ -3,7 +3,7 @@
 /** The way from a forgotten password to being signed in, with the real clerk-js. */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   signIn: undefined as any,
@@ -15,6 +15,8 @@ vi.mock("react-native", () => {
   return {
     View: Box,
     KeyboardAvoidingView: Box,
+    ScrollView: Box,
+    useWindowDimensions: () => ({ height: 800 }),
     TextInput: ({ accessibilityLabel, value, onChangeText }: any) => (
       <input
         aria-label={accessibilityLabel}
@@ -25,6 +27,9 @@ vi.mock("react-native", () => {
     Platform: { OS: "ios" },
   };
 });
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
@@ -47,6 +52,7 @@ vi.mock("@clerk/clerk-expo", () => ({
 
 import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
+import { forgetNothingElsewhere, isNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { startClerk, type Refusal } from "./clerk-server";
 
 const RESET = { strategy: "reset_password_email_code", email_address_id: "ann" };
@@ -57,11 +63,15 @@ const APPLE = { strategy: "oauth_apple" };
 type Script = Record<string, () => Record<string, unknown>>;
 const script: Script = {};
 let clerk: Awaited<ReturnType<typeof startClerk>>;
-const refuse = (status: number, code: string, long_message?: string) => () => {
-  throw { status, code, long_message } satisfies Refusal;
+const refuse = (status: number, code: string, long_message?: string, field?: string) => () => {
+  throw {
+    ...{ status, code, long_message },
+    ...(field && { meta: { param_name: field } }),
+  } satisfies Refusal;
 };
 
 beforeEach(async () => {
+  await forgetNothingElsewhere("ann");
   Object.assign(script, {
     sign_ins: () => ({
       status: "needs_first_factor",
@@ -309,7 +319,9 @@ it("says so for a sign-up too", async () => {
   clerk.server.isOnline = true;
   script.sign_ups = () => ({ status: "missing_requirements" });
   script.prepare_verification = () => ({});
-  script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
+  script.attempt_verification = () => ({
+    ...{ status: "complete", created_session_id: "session", created_user_id: "ann" },
+  });
   click("Sign Up");
   await sees(/We sent a verification code to/);
   clerk.server.isOnline = false;
@@ -333,4 +345,192 @@ it("says so for a sign-in with a password too", async () => {
   clerk.server.isOnline = false;
   click("Sign In");
   await sees(/could not be reached/);
+});
+
+const INVALID = "form_param_format_invalid";
+const NOT_VALID = "That email address is not valid. Please check how it is written.";
+
+describe("what Clerk says in words that are not for a person", () => {
+  const openSignIn = () => click("Back to Sign In");
+  const openSignUp = () => {
+    cleanup();
+    render(<SignUpScreen />);
+  };
+
+  it.each<[string, () => void, string, string, () => never, string | RegExp]>([
+    [
+      "an address that is none",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(422, INVALID, "Identifier is invalid.", "identifier"),
+      NOT_VALID,
+    ],
+    [
+      "the same for a new account",
+      openSignUp,
+      "Sign Up",
+      "sign_ups",
+      refuse(422, INVALID, "email_address must be a valid email address.", "email_address"),
+      NOT_VALID,
+    ],
+    [
+      "no address",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(422, "form_param_nil", "Enter identifier.", "identifier"),
+      "Please enter your email address.",
+    ],
+    [
+      "no password",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(
+        422,
+        "form_conditional_param_missing",
+        "`password` is required when `strategy` is `password`.",
+        "password",
+      ),
+      "Please enter your password.",
+    ],
+    [
+      "an account without a password",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(
+        400,
+        "strategy_for_user_invalid",
+        "The verification strategy is not valid for this account",
+      ),
+      /cannot sign in with a password/,
+    ],
+    [
+      "a wrong password",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(
+        422,
+        "form_password_incorrect",
+        "Password is incorrect. Try again, or use another method.",
+      ),
+      /password is not right.*Forgot password/,
+    ],
+    [
+      "an address without an account",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(422, "form_identifier_not_found", "Couldn't find your account."),
+      /no account with this email address/,
+    ],
+    [
+      "a check for bots that failed",
+      openSignUp,
+      "Sign Up",
+      "sign_ups",
+      refuse(400, "captcha_invalid", "The CAPTCHA token is invalid"),
+      /not a robot did not work/,
+    ],
+    [
+      "too many new accounts",
+      openSignUp,
+      "Sign Up",
+      "sign_ups",
+      refuse(429, "signup_rate_limit_exceeded", "Sign up rate limit exceeded"),
+      /too many tries/,
+    ],
+  ])("%s", async (_, open, button, path, answer, sentence) => {
+    open();
+    script[path] = answer;
+    type("Email", "ann@example");
+    click(button);
+    await sees(sentence);
+  });
+
+  it("an address that is none, if the field is not named", async () => {
+    openSignIn();
+    script.sign_ins = refuse(422, INVALID, "Identifier is invalid.");
+    click("Sign In");
+    await sees(NOT_VALID);
+  });
+
+  it("a check for bots that clerk-js itself could not make", async () => {
+    openSignUp();
+    const failed = Object.assign(new Error("Captcha failed"), { code: "captcha_unavailable" });
+    vi.spyOn(clerk.clerk.client!.signUp, "create").mockRejectedValue(failed);
+    click("Sign Up");
+    await sees(/not a robot did not work/);
+  });
+
+  it("a second factor that the page does not have, after a password that was right", async () => {
+    openSignIn();
+    script.sign_ins = () => ({ status: "needs_second_factor" });
+    script.prepare_second_factor = refuse(400, "strategy_for_user_invalid");
+    click("Sign In");
+    await sees(/Your password was right, but/);
+  });
+
+  it("an address that is none, for a forgotten password", async () => {
+    script.sign_ins = refuse(422, INVALID, "Identifier is invalid.", "identifier");
+    type("Email", "ann@example");
+    click("Send code");
+    await sees(NOT_VALID);
+  });
+
+  it("leaves what can be read as it is", async () => {
+    openSignIn();
+    const words = "Your account is locked. Please try again in 1 hour.";
+    script.sign_ins = refuse(422, "user_locked", words);
+    click("Sign In");
+    await sees(words);
+  });
+});
+
+it("takes an address and a code with a space behind it, as a phone's keyboard leaves one", async () => {
+  click("Back to Sign In");
+  type("Email", "ann@example.test ");
+  click("Sign In");
+  await waitFor(() => expect(requests()).toHaveLength(1));
+  script.sign_ups = () => ({ status: "missing_requirements" });
+  script.prepare_verification = () => ({});
+  cleanup();
+  render(<SignUpScreen />);
+  type("Email", "ann@example.test ");
+  click("Sign Up");
+  await sees(/We sent a verification code to/);
+  expect(requests().slice(0, 2)).toMatchObject([
+    ["POST /client/sign_ins", { identifier: "ann@example.test" }],
+    ["POST /client/sign_ups", { email_address: "ann@example.test" }],
+  ]);
+  script.attempt_verification = () => ({
+    ...{ status: "complete", created_session_id: "session", created_user_id: "ann" },
+  });
+  expect(await isNothingElsewhere("ann")).toBe(false);
+  type("Verification code", "123456 ");
+  click("Verify Email");
+  await waitFor(() => expect(h.setActive).toHaveBeenCalled());
+  expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
+  // Nothing of a new account can be elsewhere, which a sync without a connection has to know.
+  expect(await isNothingElsewhere("ann")).toBe(true);
+});
+
+it("has one way back from the mailed code, to the password", async () => {
+  click("Back to Sign In");
+  script.sign_ins = () => ({ status: "needs_client_trust" });
+  click("Sign In");
+  await sees(/We sent a verification code to/);
+  script.attempt_second_factor = refuse(404, "resource_not_found", "No sign in was found");
+  type("Verification code", "123456 ");
+  click("Verify");
+  await sees(/taken too long.*go back/);
+  expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
+  expect(screen.queryByText("Back")).toBeNull();
+  click("Back to Sign In");
+  await sees("Forgot password?");
+  expect(screen.getAllByText("Back")).toHaveLength(1);
+  expect(screen.queryByText(/taken too long/)).toBeNull();
 });

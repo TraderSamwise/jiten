@@ -1,5 +1,10 @@
+import { LibsqlError } from "@libsql/client/web";
 import { describe, expect, it } from "vitest";
-import { classifyOpenError, isClosedUserDbConnectionError } from "./db-errors";
+import {
+  classifyOpenError,
+  isClosedUserDbConnectionError,
+  serverRefusalMessage,
+} from "./db-errors";
 import { DatabaseElsewhereError } from "./web-lock";
 
 describe("classifyOpenError", () => {
@@ -47,5 +52,21 @@ describe("isClosedUserDbConnectionError", () => {
     const cause = new DatabaseElsewhereError();
     expect(isClosedUserDbConnectionError(cause)).toBe(true);
     expect(isClosedUserDbConnectionError(new Error("Failed query", { cause }))).toBe(true);
+  });
+});
+
+describe("serverRefusalMessage", () => {
+  it("says in plain words that the cloud has no space, or takes nothing", () => {
+    const full = new LibsqlError("SQLite error: database or disk is full", "SQLITE_FULL");
+    expect(serverRefusalMessage(full)).toMatch(/^Your space in the cloud is full.*support page\.$/);
+    expect(serverRefusalMessage(new LibsqlError("no room", "SQLITE_FULL"))).toMatch(/is full/);
+    const blocked = new LibsqlError("Operation was blocked", "BLOCKED");
+    expect(serverRefusalMessage(blocked)).toMatch(/^Syncing is not available/);
+  });
+
+  it("leaves a full device and any other error to others", () => {
+    expect(serverRefusalMessage(new Error("database or disk is full"))).toBeNull();
+    expect(serverRefusalMessage(new LibsqlError("no such table", "SQLITE_UNKNOWN"))).toBeNull();
+    expect(serverRefusalMessage(undefined)).toBeNull();
   });
 });

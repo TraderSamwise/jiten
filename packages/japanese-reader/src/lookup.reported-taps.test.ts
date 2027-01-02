@@ -117,14 +117,9 @@ describe.skipIf(!hasBothDbs)("taps reported from the reader", () => {
     expect((await tap(text, text.indexOf("揉"))).span).toBe("");
   });
 
-  /**
-   * ～ちゃう attaches to the verb before it. The chain reaches the auxiliary on
-   * its own and leaves 着 behind, so tapping the kanji answers the suffix
-   * 着/ぎ "clothes" rather than 着る.
-   */
-  it("着ちゃえば answers 着/ぎ, not 着る", async () => {
+  it("着ちゃえば answers 着る, not the suffix 着/ぎ", async () => {
     const text = "コート着ちゃえばわからないし";
-    expect(await tap(text, text.indexOf("着"))).toEqual({ span: "着", head: "着" });
+    expect(await tap(text, text.indexOf("着"))).toEqual({ span: "着ちゃえば", head: "着る" });
   });
 
   /**

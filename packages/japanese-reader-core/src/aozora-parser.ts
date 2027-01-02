@@ -1,4 +1,11 @@
-import { readLine, textOf, type Piece, type TextFormat } from "./book-notation";
+import {
+  describedPicture,
+  pictureIn,
+  readLine,
+  textOf,
+  type Piece,
+  type TextFormat,
+} from "./book-notation";
 import { describedCharacter } from "./gaiji";
 import { escapeHtmlText, htmlToText } from "./html-text";
 
@@ -22,16 +29,22 @@ function toFullwidthPunctuation(text: string): string {
 const RULE = "-------------------------------------------------------";
 
 /**
- * Strip Aozora bibliographic header and footer. Other text can have such lines
- * too, as a break between scenes or in what it says, so both are looked into.
+ * What an Aozora text has before the legend of its notation, and what after it. Null without a
+ * legend: other text can have such lines too, as a break between scenes.
+ */
+export function splitAtLegend(text: string): { head: string; body: string } | null {
+  const start = text.indexOf(RULE);
+  const end = start < 0 ? -1 : text.indexOf(RULE, start + 1);
+  if (end < 0 || !/記号について|：ルビ/.test(text.slice(start, end))) return null;
+  return { head: text.slice(0, start), body: text.slice(end + RULE.length) };
+}
+
+/**
+ * Strip Aozora bibliographic header and footer. Other text can have lines like
+ * those of the footer in what it says, so that is looked into.
  */
 export function stripAozoraBoilerplate(rawText: string): string {
-  let text = rawText;
-  const headerSep = text.indexOf(RULE);
-  const secondSep = headerSep < 0 ? -1 : text.indexOf(RULE, headerSep + 1);
-  if (secondSep !== -1 && /記号について|：ルビ/.test(text.slice(headerSep, secondSep))) {
-    text = text.slice(secondSep + RULE.length);
-  }
+  let text = splitAtLegend(rawText)?.body ?? rawText;
   const footerSep = [...text.matchAll(/^[ \u3000]*底本：/gm)].pop()?.index;
   if (footerSep !== undefined) {
     const footer = text.slice(footerSep).trimEnd();
@@ -42,7 +55,7 @@ export function stripAozoraBoilerplate(rawText: string): string {
 }
 
 /** Each gaiji, which is a picture in Aozora's XHTML, by the note that Aozora's text has on it. */
-function replaceGaiji(xhtml: string, character: (note: string) => string): string {
+export function replaceGaiji(xhtml: string, character: (note: string) => string): string {
   return xhtml.replace(/<img\b[^>]*\bclass="gaiji"[^>]*>/gi, (img) => {
     const described = /\balt="※[(（]([^"]*)[)）]"/i.exec(img)?.[1];
     return character(described ? `［＃${described}］` : "");
@@ -55,6 +68,62 @@ function replaceGaiji(xhtml: string, character: (note: string) => string): strin
  */
 export function aozoraXhtmlToText(xhtml: string, { gaijiNotes = true } = {}): string {
   return htmlToText(replaceGaiji(xhtml, (note) => (gaijiNotes ? `※${note}` : "※")));
+}
+
+/**
+ * What the page has where a picture is, as no book here comes with its pictures. The stylesheet
+ * draws the words, so they are no text: they count in no place, and no dictionary is asked.
+ * `description` is HTML already.
+ */
+function pictureHtml(description: string): string {
+  const words = description ? `picture: ${description}` : "picture";
+  return `<span class="picture" role="img" aria-label="${words}" data-words="[${words}]"></span>`;
+}
+
+/** Of an `<img>`, as HTML. A gaiji in it is written as in the `alt` of its own picture. */
+function altOf(img: string): string {
+  const alt = /\balt="([^"]*)"/i.exec(img)?.[1] ?? "";
+  const noted = alt.replace(/\s+/g, " ").replace(/※[(（]([^()（）]*)[)）]/g, "※［＃$1］");
+  return describedPicture(noted);
+}
+/** All but the gaiji, which are pictures in a download too. */
+const PICTURES = /<img\b(?![^>]*\bclass="gaiji")[^>]*>/gi;
+const NOTED_PICTURE = "［＃[^［］]*（picture\\.png）入る］";
+
+/** Each picture of a download also as the note that Aozora's text has for it. */
+function notePictures(xhtml: string): string {
+  const noteIn = (html: string) =>
+    html.replace(PICTURES, (img) => {
+      // A bracket of its own could end the note too early.
+      const words = altOf(img)
+        .replace(/[［］「」（）]/g, " ")
+        .trim();
+      return `${img}［＃${words || "挿絵"}（picture.png）入る］`;
+    });
+  return xhtml
+    .split(LINES)
+    .map((line) => {
+      if (line.search(PICTURES) < 0) return line;
+      // A line without text is not counted. With a note it is, and so would be its blanks.
+      const isBlank = aozoraXhtmlToText(line).trim() === "";
+      return noteIn(isBlank ? (line.match(/<[^<>]*>/g) ?? []).join("") : line);
+    })
+    .join("");
+}
+
+/**
+ * A book loses the blanks that it begins and ends with. Where a picture comes before or after them,
+ * they go here.
+ */
+export function trimBesidePictures(text: string): string {
+  const lines = text.split("\n");
+  const shown = lines.map((line) => textOf(readLine(line, "aozora")).trim() !== "");
+  const [first, last] = [shown.indexOf(true), shown.lastIndexOf(true)];
+  if (first < 0) return text;
+  const pictures = `((?:${NOTED_PICTURE})+)`;
+  lines[first] = lines[first].trimStart().replace(new RegExp(`^${pictures}\\s+`), "$1");
+  lines[last] = lines[last].trimEnd().replace(new RegExp(`\\s+${pictures}$`), "$1");
+  return lines.join("\n");
 }
 
 /** Every kind of emphasis dot, which are all shown as the one. In capitals before 2010. */
@@ -137,7 +206,6 @@ function noteBlocks(xhtml: string): string {
       if (!closes) open.push(note ? [...notes(), note].slice(-DEEPEST) : notes());
       return note;
     });
-  // One with only a picture that is not shown is blank too.
   const isBlank = (line: string) => aozoraXhtmlToText(line).trim() === "";
   return noteLines(xhtml.split(LINES), { lead: LEAD, isBlank, follow, notes }).join("");
 }
@@ -184,8 +252,11 @@ export function noteBlockLines(text: string): string {
     }
     return part;
   };
-  const isBlank = (line: string) =>
-    (open.size > 0 || line.includes("［＃ここ")) && textOf(readLine(line, "aozora")).trim() === "";
+  const isBlank = (line: string) => {
+    if (open.size === 0 && !line.includes("［＃ここ")) return false;
+    const pieces = readLine(line, "aozora");
+    return textOf(pieces).trim() === "" && !pieces.some(({ note }) => pictureIn(note) !== null);
+  };
   const lead = /^(?:\s*［＃ここ(?:から|で)[^［］\n]*］)*/;
   return noteLines(text.split("\n"), {
     lead,
@@ -195,9 +266,11 @@ export function noteBlockLines(text: string): string {
   }).join("\n");
 }
 
-/** A download with what we show of its layout also in the notes that Aozora's own text has for it. */
-export function noteFormatting(xhtml: string): string {
-  return noteBlocks(noteEmphasis(xhtml.replace(/<[^<>]*>/g, (tag) => tag.replace(/\n/g, " "))));
+/** A download with what we show of its layout and its pictures also in the notes that Aozora's own text has for it. */
+export function noteFormatting(xhtml: string, { pictures = true } = {}): string {
+  const inLines = xhtml.replace(/<[^<>]*>/g, (tag) => tag.replace(/\n/g, " "));
+  const noted = noteEmphasis(inLines);
+  return noteBlocks(pictures ? notePictures(noted) : noted);
 }
 
 const LINE_BREAKS = /<br\b[^>]*>/gi;
@@ -245,7 +318,7 @@ const DOTS = new RegExp(`(<(?:em|strong) class=")${DOT_NAMES}"`, "gi");
 
 /**
  * The markup of an Aozora book as the page shows it: with its blocks along the lines, a character
- * for each gaiji, and without the editors' notes and the other pictures, which a download lacks.
+ * for each gaiji, words for each other picture, which a download lacks, and without the editors' notes.
  */
 export function showAozoraMarkup(html: string): string {
   const shown = replaceGaiji(html, describedCharacter)
@@ -255,7 +328,7 @@ export function showAozoraMarkup(html: string): string {
       return word.replace(/※/g, () => describedCharacter(described.shift() ?? ""));
     })
     .replace(NOTE_TAGS, "")
-    .replace(/<img\b[^>]*>/gi, "");
+    .replace(PICTURES, (img) => pictureHtml(altOf(img)));
   return endWithText(turnBlocks(shown).replace(DOTS, '$1bouten"'));
 }
 
@@ -289,6 +362,8 @@ function withNote(
   isFirst: boolean,
   scale: number,
 ): string {
+  const picture = pictureIn(note);
+  if (picture !== null) return html + pictureHtml(escapeHtmlText(picture).replace(/"/g, "&quot;"));
   // The dots or the line go on the word before the note, which only repeats it.
   const [, quoted = "", left, dots] = EMPHASIS_NOTE.exec(note) ?? [];
   const word = textOf(readLine(quoted, "aozora"));
@@ -407,5 +482,10 @@ export function plainTextToHtml(text: string): string {
  * Detect if text has Aozora markup.
  */
 export function hasAozoraMarkup(text: string): boolean {
-  return /《[^》]+》/.test(text) || /［＃/.test(text);
+  if (text.includes("［＃")) return true;
+  // Not with an expression, which would look for an end of each 《 through all of the text.
+  const lastEnd = text.lastIndexOf("》");
+  for (let at = text.indexOf("《"); at >= 0 && at + 1 < lastEnd; at = text.indexOf("《", at + 1))
+    if (text[at + 1] !== "》") return true;
+  return false;
 }

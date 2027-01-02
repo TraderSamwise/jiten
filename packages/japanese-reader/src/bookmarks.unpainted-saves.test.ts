@@ -15,7 +15,12 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import { analyseHtmlForBookmarks, matchBookmarksInHtml, segmentRun } from "./bookmarks";
+import {
+  analyseHtmlForBookmarks,
+  matchBookmarksInHtml,
+  paintedBookmarkSpans,
+  segmentRun,
+} from "./bookmarks";
 import { smartLookupWithOffset } from "./lookup";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
@@ -225,5 +230,150 @@ describe.skipIf(!hasBothDbs)("a saved word that the page has in old forms", () =
     ["戰後の樣子を見た。", "子", []],
   ])("in %s, %s", async (text, word, painted) => {
     expect(await paintedFor(text, word)).toEqual(painted);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a word is not cut by a longer piece beside it (JTN-295)", () => {
+  /** Saves the word in brackets as a tap there finds it, and reports the marks that touch it. */
+  async function marksOn(marked: string): Promise<string[]> {
+    const at = marked.indexOf("[");
+    const text = marked.replace(/[[\]]/g, "");
+    const end = marked.indexOf("]") - 1;
+    const [top] = await smartLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+      version: "test",
+      hasEntryId: (id) => top.entries[0].id === id,
+    });
+    return paintedBookmarkSpans(text, placements)
+      .filter((span) => span.start < end && at < span.end)
+      .map(({ surface }) => surface);
+  }
+
+  it.each([
+    // A phrase may not begin inside a compound.
+    "明日は[天気]がいいです。",
+    "午前中彼に[電話]をして話した。",
+    "もう少し[時間]がないのだ。",
+    "[囚人]たちは脱獄を試みた。",
+    // Kana may not begin inside a form.
+    "７時半までに[寝なければ]ならない。",
+    "早く見て[来た]まえ。",
+    "悪魔が[話した]んだ。",
+    "この世に[怖い]ものなんてない。",
+    "もう家に[帰らなければ]ならない。",
+    "毎日[寝なければ]ならない。",
+    // Nothing may end inside a compound.
+    "警察はその[事故]を調査した。",
+    "この次のお[手紙]で知らせる。",
+    "ご[用件]は何ですか。",
+    "浜につくのに、２[時間]かかった。",
+  ])("%s", async (marked) => {
+    expect(await marksOn(marked)).toEqual([/\[(.*)\]/.exec(marked)![1]]);
+  });
+
+  it.each([
+    "[その時]彼は来た。",
+    "[３年]後に戦争が始まった。",
+    "[毎朝]励みになる。",
+    "毎朝[散歩]をする。",
+    "[台所]で料理をした。",
+    "彼は[しばらくの間]歩きつづけた。",
+    "山道をその間[歩いた]。",
+    "早く[食べ]てもいいですか。",
+  ])("%s stays", async (marked) => {
+    expect(await marksOn(marked)).toEqual([/\[(.*)\]/.exec(marked)![1]]);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("what is left beside a word that is whole again", () => {
+  it.each([
+    ["時間がないのだ", ["時間", "が", "ない", "のだ"]],
+    ["大事はない", ["大事", "は", "ない"]],
+    ["彼女のことで", ["彼女", "の", "こと", "で"]],
+    ["安い本はないですか", ["安い", "本", "は", "ない", "ですか"]],
+    ["熱はないですね", ["熱", "は", "ない", "です", "ね"]],
+    // 朝食, 先行 and 夜行 are words, and not here.
+    ["朝食べたパン", ["朝", "食べた", "パン"]],
+    ["先行ってください", ["先", "行って", "ください"]],
+    ["夜行った", ["夜", "行った"]],
+    ["旅人らしい", ["旅人", "らしい"]],
+    // 話して is no form of 話す there.
+    ["電話してみる", ["電話して", "電話", "みる"]],
+    ["家に帰らなければならない", ["家", "に", "帰らなければ", "ならない"]],
+    // The words that these letters are elsewhere.
+    ["のこで切る", ["のこ", "で", "切る"]],
+    ["はなが咲く", ["はな", "が", "咲く"]],
+  ])("%s", async (text, words) => {
+    const { occurrences } = await analyseHtmlForBookmarks(wrap(dict!), `<p>${text}</p>`);
+    const pieces = [...occurrences.values()].flat();
+    expect(pieces.map(({ start, length }) => text.slice(start, start + length))).toEqual(words);
+  });
+});
+
+describe.skipIf(!hasBothDbs)(
+  "a word in kana that is cut out of others is no piece (JTN-303)",
+  () => {
+    const split = async (text: string) => {
+      const { occurrences } = await analyseHtmlForBookmarks(wrap(dict!), `<p>${text}</p>`);
+      const pieces = [...occurrences.values()].flat();
+      return pieces.map(({ start, length }) => text.slice(start, start + length));
+    };
+
+    it.each([
+      // Not 蟇 がま, 二位 にい, 茹だる うだった, 浜 はま and 旅人 たひと.
+      ["全てがまた動く", ["全て", "が", "また", "動く"]],
+      ["家にいたほうがいい", ["家", "に", "いた", "ほうがいい"]],
+      ["泣き出しそうだった", ["泣き出し", "そう", "だった"]],
+      ["彼はまたひとり言った", ["彼", "は", "また", "ひとり", "言った"]],
+      // The longer word that the table has is of the same two words.
+      ["着なくてはならない", ["着なくて", "は", "ならない"]],
+      ["生きることはできない", ["生きる", "こと", "は", "できない"]],
+      ["この問題がおわかりですか", ["この", "問題", "が", "お", "わかり", "ですか"]],
+      ["庭にねこがいる", ["庭", "に", "ねこ", "が", "いる"]],
+    ])("%s", async (text, words) => {
+      expect(await split(text)).toEqual(words);
+    });
+
+    it("has no 角 in 時間がたつのは早い, as a tap has none", async () => {
+      expect(await split("時間がたつのは早い")).not.toContain("つの");
+      const [tapped] = await smartLookupWithOffset(
+        "時間がたつのは早い",
+        5,
+        wrap(dict!),
+        wrap(ext!),
+      );
+      expect(tapped.matchedText).toBe("の");
+    });
+  },
+);
+
+describe.skipIf(!hasBothDbs)("a suffix that the page reads as one is marked (JTN-292)", () => {
+  const ruby = (text: string) => text.replace(/(\S+?)《(.+?)》/g, "<ruby>$1<rt>$2</rt></ruby>");
+  /** What is marked for every entry that is written `word`, on a page with these readings. */
+  const marksOf = async (page: string, word: string) => {
+    const saved = new Set(
+      dict!
+        .prepare("SELECT entry_id FROM kanji WHERE text = ?")
+        .all(word)
+        .map((row) => (row as { entry_id: number }).entry_id),
+    );
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${ruby(page)}</p>`, {
+      version: "test",
+      hasEntryId: (id) => saved.has(id),
+    });
+    return placements.flatMap((p) => p.spans.map(([at, length]) => p.run.slice(at, at + length)));
+  };
+
+  it.each([
+    ["小林《こばやし》 君《くん》たちは元気だ。", "君", ["君"]],
+    ["会議《かいぎ》 時《じ》には話す。", "時", ["時"]],
+    ["戦争《せんそう》 中《ちゅう》には物価が上がる。", "中", ["中"]],
+    // きみたち and ときには are the words of the dictionary.
+    ["君《きみ》たちは元気だ。", "君たち", ["君たち"]],
+    ["時《とき》には失敗する。", "時には", ["時には"]],
+    ["遂《つひ》に来た。", "遂に", ["遂に"]],
+    ["君たちは元気だ。", "君たち", ["君たち"]],
+  ])("%s has a mark for %s", async (page, word, expected) => {
+    expect(await marksOf(page.replaceAll("》 ", "》"), word)).toEqual(expected);
   });
 });

@@ -7,3 +7,6 @@ export function claimsOf(token: string): Record<string, unknown> | null {
     return null;
   }
 }
+
+/** Whether it is for a session of this account. */
+export const isTokenOf = (token: string, userId: string) => claimsOf(token)?.sub === userId;

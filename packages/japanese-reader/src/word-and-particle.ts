@@ -1,3 +1,6 @@
+import { cutsNumberedWord, endsInsideDivision, joinsSumAndSuru } from "./counts";
+import { BEFORE_SEN } from "./negative-n";
+import { goesPastNoun } from "./noun-before-particle";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -16,6 +19,10 @@ const SEVERAL_WORDS_IN_KANA = new Set(
     "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
     "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
     "はどう がどう そうと どうなん こうなん",
+    // And ん for ない, それはいかん and そんなことはせんと.
+    "はいかん はせん せんと",
+    // 寝とったんか and 写真をとったんだ, and no 突端.
+    "とったん",
     "のなか がよく かよく だか 本に 物の 木の下 まいるか",
   ].flatMap((words) => words.split(" ")),
 );
@@ -60,6 +67,30 @@ const HOUR_AND_PARTICLE = /^何時(?:から|まで)(?!も|か(?!か)|とも|た[
 
 export function beginsWithHourAndParticle(text: string): boolean {
   return HOUR_AND_PARTICLE.test(text);
+}
+
+/** 夕食は何時ごろですか. But 何時頃からか, 何時頃の作品 and 何時頃建てられた are いつごろ. */
+const ABOUT_WHAT_HOUR =
+  /^何時(?:ごろ|頃)(?!からか|からとも|の(?:作|写真|もの|物|建|時代|話|こと|事|生|絵|本|曲|歌|映画|人|製|出来)|に?(?:建|造|作ら|生ま|書かれ|描かれ))/;
+/** 何時か分かりますか, 何時かな and 何時か？, and not 何時か分かる日, 何時か忘れた夢 and 何時か知らないうちに, いつか. */
+const WHAT_HOUR_IS_IT = new RegExp(
+  "^何時か(?:お?(?:分か|わか|判|解)(?:りま(?!すよ|すとも)|りです|りにな|らな|らん|らへん|んな|る[？?])|ご存|知り(?:ま|た)|知って(?:い?る[？?]|い?ま)|" +
+    "(?:教え|調べ|確認し)て(?:くだ|下さ|もらえ|いただ[けき]|頂[けき]|ほし|[。！!？?」]|$)|忘れ(?:た|ちゃった|ちゃいました|ました)(?:[。、！!？?」]|の|けど|から|が|$)|書いてあ|" +
+    "(?:ね|なあ?|しら)(?:[ぁぇーえ。、！？!?」』]|$)|[？?])",
+);
+/** With 今 in front less is enough: 今、何時か。 and 今何時かを聞く, but 今は何時か会える. Right in front even 今何時かなって. */
+const IS_ASKED = /^何時か(?:$|[。、」』]|を|が(?!来)|と(?:聞|訊|尋|き))/;
+const NOW = /(?:^|[^ぁ-ん昨])(?:今|いま)(?:は|って)?、?$/;
+const IS_ASKED_OF_NOW =
+  /^何時か(?:な(?!い|く|っ(?!て[思言見聞]))|しら|も?(?:分か|わか|判|知)|気にな|確認|調べ|教えて(?![あや]))/;
+const RIGHT_NOW = /(?:^|[^ぁ-ん昨])(?:今|いま)が?$/;
+
+/** Whether `text` asks the hour with 何時 and some kana that the dictionary has as いつごろ and いつか. */
+export function asksTheHour(text: string, before: string): boolean {
+  if (!text.startsWith("何時")) return false;
+  if (HOUR_AND_PARTICLE.test(text) || ABOUT_WHAT_HOUR.test(text)) return true;
+  if (IS_ASKED_OF_NOW.test(text) && RIGHT_NOW.test(before)) return true;
+  return WHAT_HOUR_IS_IT.test(text) || (IS_ASKED.test(text) && NOW.test(before));
 }
 
 /** また and a verb or noun that the dictionary also has as one word, mostly written 又 or 股. */
@@ -137,6 +168,9 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
   // 本の値段, and not 本の少し, "just a little".
   本の: (_, after) =>
     !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶|子供)/.test(after),
+  // 早くせんか and しっかりせんぞ, and not 戦火 and 先祖.
+  せんか: (before, after) => BEFORE_SEN.test(before) && !/^[のがはをに]/.test(after),
+  せんぞ: (before, after) => BEFORE_SEN.test(before) && !/^[のがはをに]/.test(after),
   // ここに来ている, and not ここに来て急に, "lately".
   ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
   ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
@@ -242,7 +276,7 @@ const SAY_NOT = /^(?:ない|なか(?:った|ろ)|なく(?!て?は)|ません|ま
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
   // The dictionary has なんじから, but no なんじまで.
-  if (word === "何時まで") return beginsWithHourAndParticle(word + after);
+  if (/^何時(?:まで|ごろ|頃|か|かしら)$/.test(word)) return asksTheHour(word + after, before);
   // 村上さん and 父上さん are none of 上さん "landlady", who is お上さん and 家の上さん.
   if (word === "上さん") return BEHIND_KANJI.test(before);
   if (word === "いるか") return !isDolphin(before, after);
@@ -403,7 +437,7 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
  */
 const WORD_THAT_IS_CUT = new RegExp(
   "(?<=[にでをはがともへ])もっと|(?<=[でとに])もう(?=[一１少]|ひと|すこ|すぐ|い[いっ]|[0-9０-９]|だめ|\\p{Script=Han})|" +
-    "(?<!ま)で(?:す(?=[かがよけの]|って|ね(?![ちてるた])|[^\\p{L}]|$)|しょう(?!ゆ|が(?:な[いかく]|ね[えぇー]|[をや焼])|も[なね])|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
+    "(?<!ま|おかげ)で(?:す(?=[かがよけの]|って|ね(?![ちてるた])|[^\\p{L}]|$)|しょう(?!ゆ|が(?:な[いかく]|ね[えぇー]|[をや焼])|も[なね])|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
     "(?<=[はもが])とても|(?<=[てで])もら[わいうえおっ]|(?<=[のがは])でき[るなたまれてず]|" +
     "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=(?:[ぁ-ゖ](?<![はがもにでのをとへや])|[見出来得寝居似])まい)とし(?:[たて]|ながら|まし)|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]|" +
     // いとこ in あぶない|ところ, 金床 in 静かな|ところ and 丘 in の|おかげ.
@@ -411,7 +445,7 @@ const WORD_THAT_IS_CUT = new RegExp(
     // 仮令 たとい in 会えた|という, 花 in は|なんですか, 倍 in 行けば|いい, 烏賊 in いい|から, 仲間 in 森のなか|まで
     // 申す in もう|すぐ
     // 猛虎 in もう|ここに and 鴨 in かもしれぬ.
-    "(?<=(?<!とう|おと)と)いう|(?<!ん)なん(?=で[すし])|(?<=[えけげせてねべめれ]ば)いい|(?<=い)から(?![しっりるれろー])|(?<=のなか)まで|(?<=もう)(?:すぐ|ここ)|(?<=か)も(?:しれ|知れ)",
+    "(?<=(?<!とう|おと|あざ|(?<![うぎいくゅそ])ふ)と)いう|(?<!ん)なん(?=で[すし])|(?<=[えけげせてねべめれ]ば)いい|(?<=い)から(?![しっりるれろー])|(?<=のなか)まで|(?<=もう)(?:すぐ|ここ)|(?<=か)も(?:しれ|知れ)",
   "uy",
 );
 const LONGEST_CUT = 5;
@@ -432,7 +466,7 @@ const NO_WORD_BEGINS = new RegExp(
     // のです in なん|ですか, 或る時 in 時間がある|とき 途に就く in あと|について and ジャケット|について,
     // 蓋し in だけ|だし, 懶惰 in くらい|だし, 過疎 in か|それ, 尊き in 出た|とき, 意図 in 泣くまい|とした, 辛さ in いい|から|さ,
     // 嘘 in もう|それで, 糞 in とにかく|それは and 手管 in 来て|ください.
-    "(?<=[だわ])けだし|(?<=[くぐ])らいだ(?=し)|かそ(?=れ)|たとき|(?<=ま)いとし(?!い)|(?<=[いただる])からさ(?=[^\\p{L}]|$)|(?<=[ァ-ヺー])トに(?=つい)|(?<=も)のに(?=つい)|(?<=も)うそ(?=れ|の(?!よう)|んな)|(?<=[ぁ-ゖ])くそ(?=れ|んな)|てくだ(?=さ)|" +
+    "(?<=[だわ])けだし|(?<=[くぐ])らいだ(?=し)|かそ(?=れ)|たとき|(?<=ま)いとし(?!い)|(?<=[いただる])からさ(?=[^\\p{L}]|$)|(?<=[ァ-ヺー])トに(?=つい)|(?<=も)のに(?=つい)|(?<=も)うそ(?=れ|の(?!よう)|んな)|(?<=[ぁ-ゖ])くそ(?=れ|んな)|てくだ(?=さ[いるっられりろ])|" +
     "(?<=(?:^|[^\\p{L}]|[はがも]|[こそあど]れ)な|も)んで(?=[すし])|(?<=が)あるとき(?=[にはもだの])|(?<=あ)とについ|(?<=お)かげ(?!ん)|(?<=[だいたるす])しね(?=[^\\p{L}]|$|[えぇー])|(?<=だ)しな(?=[あぁー])|" +
     `につい(?=た(?!め)|て${GOES_ON_AS_VERB.source.slice(1)})`,
   "uy",
@@ -513,7 +547,38 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     endsInsideEverydayWord(text, start, end) ||
     isNoWordHere(text, start, end) ||
     beginsOnLastLetters(text, start, end) ||
-    cutsNebari(text, start, end)
+    cutsNebari(text, start, end) ||
+    takesFromZaruWoEnai(text, start, end) ||
+    endsInsideChan(text.slice(start, end), text.slice(end)) ||
+    cutsNumberedWord(text.slice(start, end), text.slice(end)) ||
+    goesPastNoun(text.slice(start, end), text.slice(end), () => text.slice(0, start)) ||
+    // 顔 in 何時か|お分かりですか, 川 in 何時か|わからへん.
+    (text.slice(0, start).endsWith("何時") && /^か[おごわ]/.test(text.slice(start, end))) ||
+    endsInsideDivision(text.slice(start, end), text.slice(end)) ||
+    joinsSumAndSuru(text, start, end)
+  );
+}
+
+/** Whether う食, tooth decay, is the end of a word and a form of 食べる or 食う: もう|食べた and そういう|食べ方. */
+export function cutsFormOfEat(word: string, behind: string): boolean {
+  return word === "う食" && /^(?:[べわいうえおっ]|ら(?!し))/.test(behind);
+}
+
+/** 答えちゃ in 答えちゃんと, 来ちゃ in 美来ちゃん and 辛いちゃ in 辛いちゃんぽん. */
+export function endsInsideChan(span: string, behind: string): boolean {
+  return span.length > 2 && span.endsWith("ちゃ") && behind.startsWith("ん");
+}
+
+/** 悪 before すぎる, and no verb as in 食べすぎる. */
+export const BEFORE_TOO_MUCH = /^\p{Script=Han}+?(?:すぎ|過ぎ)/u;
+
+/** 笑わざるを得ない is 笑わ and the phrase ざるを得ない. ざるを得ず is listed as none. */
+export const BEFORE_ZARU_WO_ENAI = /^ざるを[得え](?!ず)/;
+export function takesFromZaruWoEnai(text: string, start: number, end: number): boolean {
+  return (
+    end - start > 2 &&
+    /(?<!^せ)ざる$/.test(text.slice(start, end)) &&
+    /^を[得え](?!ず)/.test(text.slice(end))
   );
 }
 

@@ -12,11 +12,12 @@ import {
   hasRefusedChanges,
   hasUnsentChanges,
   noteRemovedBooks,
+  needsCloud,
   queueUnsentChanges,
 } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { logSessionSummary } from "@/lib/practice-logger";
-import { capUnsaved, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { capUnsaved, setBookSaved } from "@/lib/saved-books";
 import { makeDefaultListId, seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { cloudFor } from "@/test/local-cloud";
 import { createTestDb } from "@/test/test-db";
@@ -206,7 +207,7 @@ describe("removing a saved book", () => {
     expect(await ids(a, "books", "deleted_at IS NULL")).toEqual([]);
   });
 
-  it("is sent even if the library screen clears old books first", async () => {
+  it("is sent even if the library screen makes room first", async () => {
     const [a, b, cloud] = [device(), device(), device()];
     await addBook(a, "book", 1, OLD);
     await syncOk(a, cloud);
@@ -214,7 +215,6 @@ describe("removing a saved book", () => {
 
     await setBookSaved(a, "book", 0);
     for (let i = 0; i < 10; i++) await addBook(a, `preview${i}`, 0);
-    await dropStaleUnsaved(a, now());
     await capUnsaved(a, "books");
     await syncOk(a, cloud);
     await syncOk(b, cloud);
@@ -272,7 +272,8 @@ describe("removing a saved book", () => {
     await syncOk(b, cloud);
     await b.runAsync("DELETE FROM sync_meta WHERE key = 'last_pushed_at'");
     await setBookSaved(b, "book", 0);
-    await dropStaleUnsaved(b, now());
+    for (let i = 0; i < 10; i++) await addBook(b, `preview${i}`, 0);
+    await capUnsaved(b, "books");
     await syncOk(b, cloud);
     await syncOk(a, cloud);
     expect(await library(a)).toEqual([]);
@@ -321,15 +322,6 @@ describe("the starter book", () => {
     await syncOk(b, cloud);
     await syncOk(a, cloud);
     expect(await place(a)).toEqual({ char_offset: 200 });
-  });
-
-  it("is not cleared as an old book when it is taken out of the library", async () => {
-    const a = device();
-    await seedDefaultBookIfNeeded(a);
-    pass(1);
-    await setBookSaved(a, STARTER, 0);
-    await dropStaleUnsaved(a, new Date(Date.now() - 30 * 86400000).toISOString());
-    expect(await ids(a, "books")).toEqual([STARTER]);
   });
 });
 
@@ -582,5 +574,101 @@ describe("hasUnsentChanges", () => {
       await setSyncMeta(db, REFUSED_KEY, JSON.stringify(refused));
       expect(await hasUnsentChanges(db)).toBe(unsent);
     }
+  });
+});
+
+describe("whether an account needs a database in the cloud", () => {
+  const fresh = async () => {
+    const db = device();
+    await seedDefaultBookIfNeeded(db);
+    await db.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'JLPT N5', 1, ?, ?)",
+      [makeDefaultListId("JLPT N5"), now(), now()],
+    );
+    return db;
+  };
+
+  it("is not so with what the app made by itself", async () => {
+    expect(await needsCloud(await fresh())).toBe(false);
+  });
+
+  it.each<[string, string]>([
+    [
+      "a list",
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'mine', :at, :at)",
+    ],
+    [
+      "an answer in a built-in list",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', '${makeDefaultListId("JLPT N5")}', 1, :at, 3, 5, 1, 3, 4, 1, 2, :at, :at)`,
+    ],
+    ["the place in a built-in list", "UPDATE lists SET study_position = 5, updated_at = :at"],
+    [
+      "the starter book, once it is read",
+      "UPDATE books SET char_offset = 9, updated_at = '2026-03-02T00:00:00.000Z'",
+    ],
+    [
+      "a story",
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('猫', 'x', :at)",
+    ],
+  ])("is so with %s", async (_, sql) => {
+    const db = await fresh();
+    pass(60);
+    await db.runAsync(sql.replaceAll(":at", `'${now()}'`));
+    expect(await needsCloud(db)).toBe(true);
+  });
+
+  it("is so with a sync in the past, though all of it was sent", async () => {
+    const db = await fresh();
+    await sync(db, cloudFor(device()), { userId: "ann" });
+    await queueUnsentChanges(db, cloudFor(device()));
+    pass(60);
+    expect(await hasUnsentChanges(db)).toBe(false);
+    expect(await needsCloud(db)).toBe(true);
+  });
+
+  const N5 = makeDefaultListId("JLPT N5");
+  /** What a first sync sends, whatever its date: older builds gave some rows none, or that of 1970. */
+  it.each([
+    [
+      "a studied card in a built-in list",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', '${N5}', 1, :at, 3, 5, 1, 3, 4, 1, 2, :at, :at)`,
+    ],
+    [
+      "a reading chosen in a book",
+      `INSERT INTO furigana_pins (id, book_id, surface, reading, created_at, updated_at)
+       VALUES ('p', '${STARTER}', '猫', 'ねこ', :at, :at)`,
+    ],
+    [
+      "a practice session",
+      `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at,
+         duration_ms, total_items, correct_count)
+       VALUES ('s', 's', '${N5}', 'flashcard', :at, 0, 1, 1)`,
+    ],
+  ])("is so with %s of 1970", async (_, sql) => {
+    const db = await fresh();
+    await db.runAsync(sql.replaceAll(":at", "'1970-01-01T00:00:00.000Z'"));
+    expect(await needsCloud(db)).toBe(true);
+    expect(await sync(db, cloudFor(device()), { userId: "ann" })).toMatchObject({
+      ok: true,
+      pushed: 1,
+    });
+  });
+
+  it("is not so with what never leaves the device", async () => {
+    const db = await fresh();
+    pass(60);
+    await db.runAsync(
+      "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 1, ?, ?)",
+      [N5, now()],
+    );
+    await db.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('_smart_1', 'due', ?, ?)",
+      [now(), now()],
+    );
+    expect(await needsCloud(db)).toBe(false);
   });
 });

@@ -28,6 +28,7 @@ const DAY = 24 * HOUR;
 beforeEach(() => {
   vi.stubEnv("TZ", "Europe/Berlin");
   useStudyClock("2026-05-14T09:00:00");
+  vi.spyOn(window, "confirm").mockReturnValue(true); // to take back the later answers
 });
 afterEach(async () => {
   await leaveStudy();
@@ -143,7 +144,7 @@ describe("the new words of an FSRS list", () => {
       await press("Save");
     }
     expect(alerts).toHaveBeenCalledTimes(4);
-    expect(alerts.mock.calls[0][0]).toContain("New words a day");
+    expect(alerts.mock.calls[0][0]).toContain("New cards a day");
     expect(await b.db.getFirstAsync("SELECT new_per_session AS n FROM lists")).toEqual({ n: 5 });
   });
 });
@@ -153,10 +154,10 @@ describe("more new words than the day's", () => {
     const b = await bench(12, 3, ONE_PASS);
     await openStudy();
     await studyAll();
-    await press("Study 3 more new words");
+    await press("Study 3 more new cards");
     expect((await today(b)).left).toBe(3);
     expect(await studyAll()).toEqual(words(4, 6));
-    await press("Study 3 more new words");
+    await press("Study 3 more new cards");
     await press(/^Pass/);
     await reopen(); // what was added is still there
     expect(await studyAll()).toEqual(words(8, 9));
@@ -168,9 +169,9 @@ describe("more new words than the day's", () => {
     await bench(4, 3, ONE_PASS);
     await openStudy();
     await studyAll();
-    await press("Study 1 more new word");
+    await press("Study 1 more new card");
     expect(await studyAll()).toEqual([4]);
-    expect(has(/more new word/)).toBe(false);
+    expect(has(/more new card/)).toBe(false);
   });
 
   it("are those of the new day if the button is tapped on it", async () => {
@@ -178,7 +179,7 @@ describe("more new words than the day's", () => {
     await openStudy();
     await studyAll();
     await wait(18 * HOUR + 60_000);
-    await press("Study 3 more new words");
+    await press("Study 3 more new cards");
     expect(await studyAll()).toEqual(words(4, 6));
   });
 
@@ -188,7 +189,7 @@ describe("more new words than the day's", () => {
     await openStudy();
     expect(has("Nothing to study!")).toBe(true);
     expect(has(/no new cards remain/)).toBe(false);
-    await press("Study 3 more new words");
+    await press("Study 3 more new cards");
     expect(await studyAll()).toEqual(words(6, 8));
   });
 
@@ -197,7 +198,7 @@ describe("more new words than the day's", () => {
     await openStudy();
     await press(/^Pass/);
     expect(has("Learning in progress")).toBe(true);
-    expect(has(/more new word/)).toBe(false);
+    expect(has(/more new card/)).toBe(false);
   });
 });
 

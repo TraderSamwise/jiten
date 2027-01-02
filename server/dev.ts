@@ -6,6 +6,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { allowUncountedAi } from "../api/_shared/rate-limit";
 import { app } from "./app";
+import { allowNovels } from "./routes/proxy";
 
 // Local dev server (yarn serve:dev): one origin on :3001 that mirrors prod — it
 // serves the API (/api/*) and the reverse proxy (/proxy/*) through the SAME Hono
@@ -14,6 +15,7 @@ import { app } from "./app";
 // scripts/serve-dev.ts.
 const PORT = 3001;
 allowUncountedAi();
+allowNovels();
 
 const dev = new Hono();
 

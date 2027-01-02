@@ -61,6 +61,10 @@ export interface SearchResults {
   japanese: DictEntry[];
   english: DictEntry[];
   englishMatches?: EnglishMatchEntry[];
+  /** Where no entry is for the whole text: the word it begins with, whose entries come first. */
+  firstWord?: string;
+  /** What `firstWord` is if the dictionary has only a name for it. */
+  firstName?: NameEntry;
 }
 
 export interface CounterReading {
@@ -110,7 +114,7 @@ export interface SimilarKanji {
   rank: number;
 }
 
-// RTK primitive-element decomposition (lives in the strokes DB tier).
+// RTK primitive-element decomposition (in the course file).
 export interface KanjiPrimitive {
   position: number;
   glyph: string | null; // real Unicode glyph, or null for invented primitives
@@ -159,7 +163,10 @@ export interface WordList {
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Its words and kanji. */
   entryCount?: number;
+  /** How many of these are kanji. */
+  kanjiCount?: number;
   studyProgress?: { learned: number; learning: number; unlearned: number };
 }
 

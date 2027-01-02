@@ -8,7 +8,6 @@ import { PitchAccent } from "@/components/PitchAccent";
 import { PlayAudioButton } from "@/components/PlayAudioButton";
 import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
 import { Bookmark, ChevronRight } from "@/lib/icons";
-import { useSearchStore } from "@/stores/search";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import type { GlossGroup } from "@/db/types";
 
@@ -17,15 +16,14 @@ interface GlossGroupCardProps {
 }
 
 export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: GlossGroupCardProps) {
-  const bookmarkAccentClass = "text-[#b4aa62]";
-  const tokenBoxClass = "h-7 items-center justify-center overflow-hidden rounded px-1.5";
+  const bookmarkAccentClass = "text-[#756c2c] dark:text-[#c9bf78]";
+  const tokenBoxClass = "min-h-7 items-center justify-center overflow-hidden rounded px-1.5";
   const commonTokenClass = `${tokenBoxClass} bg-green-100 dark:bg-green-900`;
   const bookmarkedTokenClass = tokenBoxClass;
-  const plainTokenClass = "h-7 items-center justify-center px-0.5";
-  const commaTokenClass = "h-7 items-center justify-center";
+  const plainTokenClass = "min-h-7 items-center justify-center px-0.5";
+  const commaTokenClass = "min-h-7 items-center justify-center";
   const tokenTextClass = "text-base leading-none";
   const router = useRouter();
-  const setSelectedGlossGroup = useSearchStore((s) => s.setSelectedGlossGroup);
   const isMulti = group.entries.length > 1;
   const singleEntryId = !isMulti ? group.entries[0]?.id : null;
   const isSingleEntryBookmarked = useBookmarkStore((s) =>
@@ -34,8 +32,8 @@ export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: Glos
 
   const handlePress = () => {
     if (isMulti) {
-      setSelectedGlossGroup(group);
-      router.push("/dictionary/gloss-group");
+      const ids = group.entries.map((entry) => entry.id).join(",");
+      router.push({ pathname: "/dictionary/gloss-group", params: { gloss: group.gloss, ids } });
     } else {
       router.push(`/dictionary/word/${group.entries[0].id}`);
     }

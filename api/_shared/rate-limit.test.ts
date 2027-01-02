@@ -79,7 +79,7 @@ describe("quota configuration", () => {
     vi.stubEnv("AI_DAILY_QUOTA", "7");
     expect(parseDailyLimit("ai")).toBe(7);
     vi.stubEnv("AI_DAILY_QUOTA", "invalid");
-    expect(parseDailyLimit("ai")).toBe(200);
+    expect(parseDailyLimit("ai")).toBe(100);
 
     vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "5000");
     expect(parseGlobalDailyLimit()).toBe(5000);
@@ -100,10 +100,11 @@ describe("consumeDailyUserQuota", () => {
     const result = await consumeDailyUserQuota("user_1", "reader_sentence_explain");
 
     expect(result).toEqual({
-      limit: 200,
-      remaining: 188,
+      limit: 100,
+      remaining: 88,
       resetAt: getDailyResetEpochSeconds(getUtcDay()),
       cost: 2,
+      isNewAccount: false,
     });
   });
 
@@ -116,7 +117,7 @@ describe("consumeDailyUserQuota", () => {
     expect(stmt.sql).toMatch(/ON CONFLICT\(user_id, day\) DO UPDATE/);
     expect(stmt.sql).toMatch(/WHERE count \+ :cost <= :limit/);
     expect(stmt.sql).toMatch(/RETURNING count/);
-    expect(stmt.args).toMatchObject({ user_id: "user_1", cost: 1, limit: 200 });
+    expect(stmt.args).toMatchObject({ user_id: "user_1", cost: 1, limit: 100 });
   });
 
   test("refuses once the day is full", async () => {
@@ -125,7 +126,7 @@ describe("consumeDailyUserQuota", () => {
 
     expect(error).toBeInstanceOf(QuotaExceededError);
     expect(error.status).toBe(429);
-    expect(error.quota).toMatchObject({ limit: 200, remaining: 0, cost: 1 });
+    expect(error.quota).toMatchObject({ limit: 100, remaining: 0, cost: 1 });
   });
 
   test("refuses a request that could not fit in an empty day", async () => {
@@ -150,11 +151,12 @@ describe("consumeDailyUserQuota", () => {
     vi.stubEnv("TURSO_QUOTA_DB_URL", "");
     await expect(consumeDailyUserQuota("user_1", "kanji_mnemonic")).rejects.toMatchObject({
       status: 503,
+      code: "ai_unavailable",
     });
     allowUncountedAi();
     const result = await consumeDailyUserQuota("user_1", "kanji_mnemonic");
 
-    expect(result.limit).toBe(200);
+    expect(result.limit).toBe(100);
     expect(libsqlMocks.execute).not.toHaveBeenCalled();
   });
 });

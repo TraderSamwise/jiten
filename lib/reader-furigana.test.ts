@@ -278,16 +278,16 @@ describe("applyFuriganaToHtml", () => {
 // to ensure the mock values still represent realistic scenarios.
 
 function makeMapWithJlpt(
-  entries: [string, string, string, number | null, boolean?][],
+  entries: [string, string, string, number | null, FuriganaEntry["readingPattern"]?][],
 ): Map<string, FuriganaEntry> {
   const map = new Map<string, FuriganaEntry>();
-  for (const [surface, kanjiPart, reading, wordJlpt, irregularReading] of entries) {
+  for (const [surface, kanjiPart, reading, wordJlpt, readingPattern] of entries) {
     map.set(surface, {
       kanjiPart,
       reading,
       kanjiPartLen: [...kanjiPart].length,
       wordJlpt: wordJlpt ?? undefined,
-      irregularReading: irregularReading ?? undefined,
+      readingPattern,
     });
   }
   return map;
@@ -409,7 +409,7 @@ describe("reader furigana rule levels", () => {
 
   it("matchIrregularReading shows irregular readings when the word level matches", () => {
     const n4Only: FuriganaKanjiSet = { all: false, chars: new Set(["昨"]) };
-    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 4, true]]);
+    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 4, "irregular"]]);
     const html = "<p>左右を見る</p>";
     const result = applyFuriganaToHtml(
       html,
@@ -431,7 +431,7 @@ describe("reader furigana rule levels", () => {
 
   it("does not show irregular readings when the word level is not selected", () => {
     const n4Only: FuriganaKanjiSet = { all: false, chars: new Set(["昨"]) };
-    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 5, true]]);
+    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 5, "irregular"]]);
     const html = "<p>左右を見る</p>";
     const result = applyFuriganaToHtml(
       html,
@@ -861,7 +861,7 @@ describe.skipIf(!hasBothDbs)("resolveFuriganaBatch compound resolution", () => {
     const readings = await resolveFuriganaBatch(surfaces, dictDb, extDb);
     const fMap = new Map<string, FuriganaEntry>(Object.entries(readings));
     const result = applyFuriganaToHtml(html, fMap, allKanji, alwaysShowInjectedFurigana);
-    expect(result).toContain("<ruby>三軒<rt>さんけん</rt></ruby>");
+    expect(result).toContain("<ruby>三軒<rt>さんげん</rt></ruby>");
     expect(result).not.toContain("<ruby>軒<rt>のき</rt></ruby>");
   });
 
@@ -1142,7 +1142,7 @@ describe("counter readings vs dictionary words", () => {
       CREATE TABLE counter_readings (
         counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
       );
-      CREATE TABLE names (kanji TEXT, kana TEXT, name_type TEXT, translation TEXT);
+      CREATE TABLE names (id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT, translation TEXT);
     `);
     for (const [form, reading] of counterRows) {
       ext
@@ -1369,7 +1369,7 @@ describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
     ["１９９５年生まれ", "[１９９５年 せんきゅうひゃくきゅうじゅうごねん][生 う]まれ"],
     ["六人出て", "[六人 ろくにん][出 で]て"],
     ["２０年間", "[２０ にじゅう][年間 ねんかん]"],
-    ["２００５年頃", "[２００５年 にせんごねん][頃 ころ]"],
+    ["２００５年頃", "[２００５年 にせんごねん][頃 ごろ]"],
     // A number that is not read with its counter.
     ["何百人も", "[何百 なんびゃく][人 にん]も"],
     ["四分の一", "[四 よん][分の一 ぶんのいち]"],
@@ -1388,7 +1388,7 @@ describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
     ["十日間の", "[十日 とおか][間 かん]の"],
     ["二日後に", "[二日 ふつか][後 ご]に"],
     ["二週間後で", "[二週間 にしゅうかん][後 ご]で"],
-    ["五分後から", "[五分 ごぶ][後 ご]から"],
+    ["五分後から", "[五分 ごふん][後 ご]から"],
     ["一年半後に", "[一年半 いちねんはん][後 ご]に"],
     ["第四分団", "[第四 だいよん][分団 ぶんだん]"],
     ["十數人", "[十數 じゅうすう][人 にん]"],

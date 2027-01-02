@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   most: 0,
   files: new Map<string, string>(),
   failPlayer: false,
+  canDecode: true,
 }));
 vi.mock("@/lib/native-guard", () => ({ isNativeModuleAvailable: () => true }));
 vi.mock("@/lib/audio-player", async () => await import("./audio-player.native"));
@@ -24,6 +25,9 @@ const fakes: Record<string, unknown> = {
         },
         // This alone lets it play on, on iOS and Android.
         remove() {},
+        get currentStatus() {
+          return { isLoaded: h.canDecode };
+        },
         release: () => void h.sounding.delete(uri),
       };
     },
@@ -44,21 +48,25 @@ loader._load = function (this: unknown, id, ...rest) {
   return fakes[id] ?? load.call(this, id, ...rest);
 };
 
+vi.mock("@/db/dict-download", () => ({}));
+vi.mock("@/lib/confirm", () => ({}));
 import { playEntryAudio } from "@/lib/audio";
+import { recordingsInFile } from "@/lib/recordings";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Word 1 takes long to read, word 9 has no sound. */
-const db = {
+const db = recordingsInFile({
   getFirstAsync: async (_sql: string, [id]: number[]) => {
     await wait(id === 1 ? 40 : 3);
     return id === 9 ? null : { audio: new Uint8Array([id]), format: "mp3" };
   },
-} as unknown as SQLiteDatabase;
+} as unknown as SQLiteDatabase);
 const inFile = (id: number) => btoa(String.fromCharCode(id));
 
 beforeEach(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   h.failPlayer = false;
+  h.canDecode = true;
   await playEntryAudio(db, 8);
   h.most = 0;
 });
@@ -102,4 +110,17 @@ it("goes on after a word without sound and one that fails", async () => {
   expect(await playEntryAudio(db, 3)).toBe(true);
   await wait(5);
   expect([...h.files.values()]).toEqual([inFile(3)]);
+});
+
+it("says so if the player never loads what it is given, unless another word was tapped", async () => {
+  vi.useFakeTimers();
+  h.canDecode = false;
+  const failed = vi.fn();
+  const first = playEntryAudio(db, 2, () => failed("first"));
+  await vi.advanceTimersByTimeAsync(1000);
+  const second = playEntryAudio(db, 3, () => failed("second"));
+  await vi.advanceTimersByTimeAsync(4000);
+  vi.useRealTimers();
+  await Promise.all([first, second]);
+  expect(failed.mock.calls).toEqual([["second"]]);
 });

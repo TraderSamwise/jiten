@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupMessageListener } from "./bridge";
 import { applyHighlight, clearHighlight } from "./highlight";
+import { setupMouseHandlers } from "./mouse";
 import { goToPage, reportScroll } from "./pagination";
 import { state } from "./state";
 
@@ -48,8 +49,98 @@ describe("what the page reports about its slice", () => {
       { type: "scroll", sliceId: 1, charOffset: 100, isLastPage: false, loadedEndChar: 110 },
     ]);
     expect(reports("pageRendered")).toEqual([
-      { type: "pageRendered", sliceId: 1, lastCharOffset: 109, localPage: 1 },
+      { type: "pageRendered", sliceId: 1, lastCharOffset: 109, localPage: 1, pagesAhead: 0 },
     ]);
+  });
+
+  it("keeps a word highlighted as text with brackets that do not show is put in front", () => {
+    state.lastTapCharOffset = 103;
+    applyHighlight(0, 2);
+    expect(painted()).toBe("四五");
+    const html = "<p><ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>と</p>";
+    receive({ type: "setPrevContent", html, charCount: 4, endChar: 100 });
+    receive({
+      type: "setBookmarkHighlights",
+      version: "1",
+      runs: [{ run: "犬と", spans: [[0, 1]] }],
+    });
+    expect(painted()).toBe("四五");
+    receive({ type: "highlight", start: 0, length: 3 });
+    expect(painted()).toBe("四五六");
+  });
+
+  it.each([
+    ["fewer", 113],
+    ["more", 107],
+  ])("gives the end that was counted for it, if the page has %s characters", (_, loadedEndChar) => {
+    state.loadedEndChar = loadedEndChar;
+    goToPage(1);
+    expect(reports("pageRendered")).toMatchObject([{ lastCharOffset: loadedEndChar - 1 }]);
+    const next = { type: "setNextContent", html: "<p>次</p>", replaceFromChar: loadedEndChar };
+    receive({ ...next, loadedEndChar: loadedEndChar + 1 });
+    expect(state.pageEl!.textContent).toBe("一二三四五六七八九十次");
+  });
+
+  it("gives no character behind what it was sent, if the page has more before its end", () => {
+    Object.assign(state, { loadedEndChar: 107, totalPages: 2 });
+    // The lines reach 20 to the left of the page's right edge, and a page shows 10.
+    state.pageEl!.getBoundingClientRect = () => new DOMRect(0, 0, 30, 10);
+    goToPage(1);
+    expect(reports("scroll")).toMatchObject([{ isLastPage: false }]);
+    expect(reports("pageRendered")).toMatchObject([{ lastCharOffset: 106 }]);
+  });
+
+  describe("with a selection being made", () => {
+    /** The mouse over one of the characters of the page, or a part that it is to say nothing of. */
+    const drag = (type: string, buttons: number, offset: number, clientY: number) => {
+      const text = state.pageEl!.querySelector("p")!.firstChild!;
+      document.caretRangeFromPoint = () => {
+        const range = document.createRange();
+        range.setStart(text, offset);
+        return range;
+      };
+      state.contentEl!.dispatchEvent(new MouseEvent(type, { buttons, clientY }));
+    };
+    const ruby = "<ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>";
+    beforeEach(() => {
+      Object.assign(state, { dragMode: "idle", dragStart: null, dragEnd: null });
+      setupMouseHandlers();
+      Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+      document.elementFromPoint = () => state.pageEl;
+    });
+
+    it.each([
+      ["onward", 2, 4],
+      ["backward", 4, 2],
+    ])("keeps it, as more than one can have is put in front: %s", (_way, from, to) => {
+      drag("mousedown", 1, from, 0);
+      drag("mousemove", 1, to, 40);
+      const html = `<p>${ruby}${"零".repeat(1197)}</p>`;
+      receive({ type: "setPrevContent", html, charCount: 1200, endChar: 100 });
+      const last = state.pageEl!.querySelectorAll("p")[1].firstChild!;
+      document.caretRangeFromPoint = () => {
+        const range = document.createRange();
+        range.setStart(last, 0);
+        return range;
+      };
+      state.contentEl!.dispatchEvent(new MouseEvent("mouseup", { clientY: 40 }));
+      expect(reports("error")).toEqual([]);
+      expect(reports("selection")).toMatchObject([{ text: "三四", place: 102 }]);
+    });
+
+    it("drops it with a page that begins elsewhere, and makes the next", () => {
+      drag("mousedown", 1, 2, 0);
+      drag("mousemove", 1, 4, 40);
+      const html = "<p>いろはにほへと</p>";
+      const slice = { sliceId: 2, sliceCharOffset: 500, loadedEndChar: 507, targetLocalChar: 0 };
+      receive({ type: "reloadContent", html, ...slice });
+      drag("mouseup", 0, 4, 40);
+      expect(reports("selection")).toEqual([]);
+      drag("mousedown", 1, 1, 0);
+      drag("mousemove", 1, 3, 40);
+      drag("mouseup", 0, 3, 40);
+      expect(reports("selection")).toMatchObject([{ text: "ろは", place: 501 }]);
+    });
   });
 
   it("names the new slice from the moment a reload replaces the old one", () => {
@@ -72,13 +163,29 @@ describe("what the page reports about its slice", () => {
   });
 
   it("goes on giving positions in the book after a prepend", () => {
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+    });
     expect(reports("pageRendered").at(-1)).toMatchObject({ sliceId: 1, lastCharOffset: 109 });
     expect(reports("backPrefetchDone")).toEqual([{ type: "backPrefetchDone", sliceId: 1 }]);
   });
 
+  it("takes no text that would leave a gap, where what it goes before was let go of", () => {
+    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3, endChar: 90 });
+    expect(state.pageEl!.textContent).toBe("一二三四五六七八九十");
+    expect(reports("backPrefetchDone")).toHaveLength(1);
+  });
+
   it("cuts at the same character when a prepend arrived before the next content", () => {
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+    });
     receive({
       type: "setNextContent",
       html: "<p>次</p>",
@@ -92,7 +199,12 @@ describe("what the page reports about its slice", () => {
 
   it("refines a tap's highlight on the character tapped, though content came before it", () => {
     state.lastTapCharOffset = 104;
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+    });
     applyHighlight(0, 2);
     expect(painted()).toBe("五六");
   });
@@ -115,7 +227,12 @@ describe("what the page reports about its slice", () => {
   it("keeps a highlight where it is when bookmarks are repainted after a prepend", () => {
     state.lastTapCharOffset = 104;
     applyHighlight(0, 2);
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+    });
     receive({ type: "setBookmarkHighlights", version: "1", runs: [] });
     expect(painted()).toBe("五六");
   });

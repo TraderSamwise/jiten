@@ -45,23 +45,30 @@ const label = () => document.getElementById("page-num")!.textContent;
 
 let undoListeners: (() => void)[] = [];
 
-/** Boot the reader page on a document holding the whole book. */
+/** As the book's text model counts it: all but the readings, and a line ending as one. */
+const placesIn = (html: string) =>
+  html.replace(/\r\n/g, "\n").replace(/<rt>.*?<\/rt>|<[^>]*>/g, "").length;
+
+/** Boot the reader page on a document holding the whole of a short book. */
 async function boot(targetLocalChar = 0, html = BOOK) {
   for (const undo of undoListeners) undo();
   undoListeners = [];
   vi.resetModules();
   post.mockClear();
+  const length = placesIn(html);
+  const config = {
+    ...{ targetLocalChar, sliceId: 1, pageAnimations: false },
+    ...{ totalChars: length, loadedEndChar: length },
+  };
   document.body.innerHTML =
+    `<script type="application/json" id="reader-config">${JSON.stringify(config)}</script>` +
     `<div id="raw">${html}</div>` +
     `<div id="content" style="font-size:10px;line-height:${LINE_WIDTH}px"><div id="page"></div></div>` +
     `<button id="btn-next"></button><span id="page-num"></span><button id="btn-prev"></button>`;
-  Object.assign(window, {
-    __READER_CONFIG__: { targetLocalChar, sliceId: 1, totalChars: 0, pageAnimations: false },
-  });
   await import("./index");
 }
 
-describe("a book given to the page whole, with its own ruby", () => {
+describe("a book with its own ruby", () => {
   beforeEach(() => {
     installLayout();
     layout.charsPerLine = 7;
@@ -125,9 +132,11 @@ describe("a book given to the page whole, with its own ruby", () => {
     // What is left is the last page, and what it holds but does not show.
     expect(charOffset / loadedEndChar).toBeGreaterThan(0.9);
     expect(label()).toBe(`${((charOffset / loadedEndChar) * 100).toFixed(1)}%`);
+    const name = document.getElementById("page-num")!.getAttribute("aria-label");
+    expect(name).toBe(`${label()}, go to another place`);
   });
 
-  it("is sent again at a place and a font size, and measures what it was sent", async () => {
+  it("is sent again at a place and a font size", async () => {
     await boot();
     for (let i = 0; i < 6; i++) press("ArrowLeft");
     const { charOffset, loadedEndChar } = lastScroll();
@@ -138,7 +147,7 @@ describe("a book given to the page whole, with its own ruby", () => {
       html: BOOK + "終",
       sliceId: 2,
       sliceCharOffset: 0,
-      loadedEndChar: 0,
+      loadedEndChar: loadedEndChar + 1,
       targetLocalChar: charOffset,
       fontSize: 30,
       lineHeight: `${LINE_WIDTH}px`,
@@ -170,7 +179,7 @@ describe("a book given to the page whole, with its own ruby", () => {
       html: BOOK,
       sliceId: 2,
       sliceCharOffset: 0,
-      loadedEndChar: 0,
+      loadedEndChar: placesIn(BOOK),
       targetLocalChar: 420,
     });
     for (const frame of frames) frame();
@@ -222,7 +231,7 @@ describe("a book given to the page whole, with its own ruby", () => {
       html: BOOK,
       sliceId: 2,
       sliceCharOffset: 0,
-      loadedEndChar: 0,
+      loadedEndChar: placesIn(BOOK),
       targetLocalChar: 420,
     });
     receive({ type: "setFontSize", size: 12 });

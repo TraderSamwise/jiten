@@ -3,6 +3,7 @@ import { isJapanese } from "./japanese";
 import { guessWordLength, guessWordStart } from "./japanese";
 import {
   nodeOffsetToAbsolute,
+  placeOfChar,
   getTextFromPosition,
   getTextBeforePosition,
   isOnVisiblePage,
@@ -13,7 +14,6 @@ import {
   holdPlace,
   layOutOnNextFrame,
   setupContent,
-  setLoadedEnd,
   updateSizing,
   nextPage,
   prevPage,
@@ -37,6 +37,8 @@ declare const window: Window & {
 };
 
 (function () {
+  window.__READER_CONFIG__ = JSON.parse(document.getElementById("reader-config")!.textContent!);
+
   // Grab DOM refs
   state.contentEl = document.getElementById("content");
   state.pageEl = document.getElementById("page");
@@ -67,13 +69,14 @@ declare const window: Window & {
 
   // Keyboard
   document.addEventListener("keydown", function (e: KeyboardEvent) {
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      nextPage();
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      prevPage();
-    }
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Escape") return;
+    // With an arrow they are the browser's, which goes back.
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    // First, as it closes the popup about the page that is left.
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: "key", key: e.key }));
+    if (e.key === "ArrowLeft") nextPage();
+    else if (e.key === "ArrowRight") prevPage();
   });
 
   // Prevent mouse wheel / trackpad scrolling
@@ -141,6 +144,8 @@ declare const window: Window & {
         type: "tap",
         text: text,
         tapOffset: tapOffset,
+        // Where in the book the character is.
+        place: placeOfChar(state.lastTapCharOffset - state.sliceCharOffset),
         run: run ? run.run : null,
         runOffset: run ? run.offset : null,
         x: e.clientX,
@@ -155,7 +160,9 @@ declare const window: Window & {
   // Char-offset config
   state.sliceId = window.__READER_CONFIG__.sliceId;
   state.sliceCharOffset = window.__READER_CONFIG__.sliceCharOffset || 0;
+  state.pieceStarts = [state.sliceCharOffset];
   state.totalChars = window.__READER_CONFIG__.totalChars || 0;
+  state.loadedEndChar = window.__READER_CONFIG__.loadedEndChar || 0;
   state.pageAnimations = window.__READER_CONFIG__.pageAnimations !== false;
   const targetLocalChar = window.__READER_CONFIG__.targetLocalChar || 0;
 
@@ -165,7 +172,6 @@ declare const window: Window & {
 
   // Initial setup
   setupContent();
-  setLoadedEnd(window.__READER_CONFIG__.loadedEndChar);
   updateSizing();
   layOutOnNextFrame();
 

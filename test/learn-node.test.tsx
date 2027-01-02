@@ -44,7 +44,9 @@ const h = vi.hoisted(() => {
     askForStory: vi.fn(async () => "a story"),
     // A test can take the strokes tier away, as a user without it has.
     noStrokes: false,
-    strokesStatus: null as string | null,
+    noCourse: false,
+    /** Until the primitives of the frames are read. */
+    primitivesHeld: false,
     // Stable identities: a fresh object each render would re-run the loaders'
     // effects forever, cancelling each in turn.
     primitives: [
@@ -72,6 +74,7 @@ const h = vi.hoisted(() => {
     ],
     dictDb: {},
     strokesDb: {},
+    course: { frames: new Map(), db: {} },
     userDb: {},
     drizzle: {},
     goBack: vi.fn(),
@@ -124,15 +127,14 @@ vi.mock("@/components/CustomHeaderScreen", () => ({
 
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => h.goBack }));
 
-vi.mock("@/lib/icons", () => ({ X: () => <span>X</span> }));
+vi.mock("@/lib/icons", () => ({ X: () => <span>X</span>, Check: () => null }));
 
 vi.mock("@/db/provider", () => ({
   useDatabase: () => ({
     dictDb: h.dictDb,
     strokesDb: h.noStrokes ? null : h.strokesDb,
-    // What the runner reads to tell "the strokes tier is still coming" from
-    // "this device has none": a test without it is a device with none.
-    backgroundStatus: h.strokesStatus ? [{ key: "strokes", state: h.strokesStatus }] : [],
+    course: h.noCourse ? null : h.course,
+    backgroundStatus: [],
   }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
@@ -142,15 +144,14 @@ vi.mock("@/db/kanji-search", () => ({ getSynonymsForKeywordAsync: async () => []
 
 /** One read per node rather than one per frame — see db/rtk-frames.ts. */
 vi.mock("@/db/rtk-frames", () => ({
-  loadUnitFrames: async () => {
-    if (h.unreadable) throw new Error("disk I/O error");
-    return h.only ? h.frames.slice(0, h.only) : h.frames;
-  },
+  unitFrames: () => (h.only ? h.frames.slice(0, h.only) : h.frames),
   // Deferred like the lookalikes, so "the tiles are not in yet" is a state the
   // test passes through rather than one it skips over.
   loadDecoyPieces: async () => h.pieces,
-  loadPrimitivesForFrames: async (_db: unknown, literals: string[]) =>
-    new Map(literals.map((literal) => [literal, h.primitives])),
+  loadPrimitivesForFrames: (_db: unknown, literals: string[]) =>
+    h.primitivesHeld
+      ? new Promise(() => {})
+      : Promise.resolve(new Map(literals.map((literal) => [literal, h.primitives]))),
   loadStrokesForFrames: async (_db: unknown, literals: string[]) =>
     new Map(literals.map((literal) => [literal, h.strokes])),
   // The glyph origin arrives with the node; absent until the dictionary carries
@@ -159,14 +160,17 @@ vi.mock("@/db/rtk-frames", () => ({
     new Map(h.glyphOrigin ? [[h.frames[0].literal, h.glyphOrigin]] : []),
   // Held a tick, so "the frames are in but the options are not" — the state
   // that used to skip the whole node — is one the test passes through.
-  loadSimilarForFrames: (_db: unknown, literals: string[]) =>
+  loadSimilarForFrames: (_db: unknown, _frames: unknown, literals: string[]) =>
     new Promise((resolve) =>
       setTimeout(() => resolve(new Map(literals.map((l) => [l, h.frames.slice(1)]))), 20),
     ),
 }));
 
 vi.mock("@/db/rtk-progress", () => ({
-  getNodeProgress: async () => ({ crown: h.crown }),
+  getNodeProgress: async () => {
+    if (h.unreadable) throw new Error("disk I/O error");
+    return { crown: h.crown };
+  },
   markNodeSeen: h.markNodeSeen,
   awardCrown: h.awardCrown,
 }));
@@ -190,7 +194,7 @@ vi.mock("@/hooks/useKanjiMnemonic", () => ({
   }),
 }));
 
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({}), useIsSignedOut: () => false }));
 vi.mock("@/lib/env", () => ({ env: {} }));
 vi.mock("@/lib/kanji-mnemonic-ai", () => ({ requestKanjiMnemonic: h.askForStory }));
 
@@ -339,7 +343,7 @@ afterEach(() => {
   h.only = null;
   h.unreadable = false;
   h.noStrokes = false;
-  h.strokesStatus = null;
+  h.noCourse = h.primitivesHeld = false;
   h.crown = 1;
   h.story = null;
   h.noteLoaded = true;
@@ -466,7 +470,8 @@ describe("a node's first visit", () => {
     h.crown = 0;
     render(<LearnNodeScreen />);
     await screen.findByText(/^MEET:/);
-    fireEvent.click(screen.getByLabelText("Leave node"));
+    expect(screen.getByText(/^Lesson 1 · kanji 1–5 · 1 of \d+$/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Close"));
     expect(h.goBack).toHaveBeenCalled();
   });
 
@@ -479,22 +484,17 @@ describe("a node's first visit", () => {
   });
 
   it("offers Generate on a device with no stroke data at all", async () => {
-    // The bug this covers: generation was gated on the strokes tier, so every
-    // frame read "needs stroke data" and the button did nothing — on a device
-    // where the background download had never finished, which is most of them
-    // on first run. The server grounds a story without the primitives.
     h.crown = 0;
     h.noStrokes = true;
     render(<LearnNodeScreen />);
     await screen.findByText(/^MEET:/);
-    expect(screen.getByText("CANGEN:true")).toBeTruthy();
+    expect(await screen.findByText("CANGEN:true")).toBeTruthy();
   });
 
-  it("waits while the stroke data is still downloading", async () => {
+  it("waits until the primitives are read", async () => {
     // Worth the wait: the primitives make a better story, and the story is saved.
     h.crown = 0;
-    h.noStrokes = true;
-    h.strokesStatus = "downloading";
+    h.primitivesHeld = true;
     render(<LearnNodeScreen />);
     await screen.findByText(/^MEET:/);
     expect(screen.getByText("CANGEN:false")).toBeTruthy();
@@ -738,20 +738,34 @@ describe("writing", () => {
   });
 });
 
+describe("without the course", () => {
+  it("says that it is on its way, and opens the node once it is there", async () => {
+    h.noCourse = true;
+    const view = render(<LearnNodeScreen />);
+    expect(screen.getByText("The course is being downloaded.")).toBeTruthy();
+    h.noCourse = false;
+    view.rerender(<LearnNodeScreen />);
+    expect(await screen.findByText("right")).toBeTruthy();
+  });
+});
+
 describe("without the strokes tier", () => {
-  it("drops assembling from the pass rather than waiting for it", async () => {
+  it("drops writing from the pass rather than waiting for it", async () => {
     h.only = 1;
+    h.crown = 2;
     h.noStrokes = true;
     await open();
 
     fireEvent.click(screen.getByText("right"));
     fireEvent.click(screen.getByText("seen"));
-    fireEvent.click(screen.getByText("right"));
+    // The parts are the course's, so assembling is still asked.
+    expect(await screen.findByText(/^ASSEMBLE:/)).toBeTruthy();
+    fireEvent.click(screen.getByText("built"));
     fireEvent.click(screen.getByText("seen"));
 
     // The node is finished: there is no third question to wait for.
-    expect(await screen.findByText("Back to the path")).toBeTruthy();
-    expect(screen.queryByText(/^ASSEMBLE:/)).toBeNull();
+    expect(await screen.findByText("Back to the course")).toBeTruthy();
+    expect(screen.queryByText(/^WRITE:/)).toBeNull();
   });
 });
 
@@ -769,7 +783,8 @@ describe("finishing a node", () => {
     fireEvent.click(screen.getByText("built"));
     fireEvent.click(screen.getByText("seen"));
 
-    expect(await screen.findByText("Crowned")).toBeTruthy();
+    expect(await screen.findByText("Round done")).toBeTruthy();
+    expect(screen.getByText(/^3 of 3 answered\. .* flashcards too, under Review\.$/)).toBeTruthy();
     expect(h.awardCrown).toHaveBeenCalledTimes(1);
     expect(h.awardCrown.mock.calls[0][2]).toBe(2);
     expect(h.graduateFrames).toHaveBeenCalledTimes(1);
@@ -788,14 +803,16 @@ describe("finishing a node", () => {
       fireEvent.click(screen.getByText("right"));
       fireEvent.click(screen.getByText("seen"));
     }
+    fireEvent.click(await screen.findByText("built"));
+    fireEvent.click(screen.getByText("seen"));
 
     const again = await screen.findByText("Try again");
-    expect(screen.queryByText("Crowned")).toBeNull();
+    expect(screen.queryByText("Round done")).toBeNull();
     // A crown without its cards would leave nothing to come back for.
     expect(h.awardCrown).toHaveBeenCalledTimes(crowns);
 
     fireEvent.click(again);
-    expect(await screen.findByText("Crowned")).toBeTruthy();
+    expect(await screen.findByText("Round done")).toBeTruthy();
     expect(h.graduateFrames).toHaveBeenCalledTimes(2);
     expect(h.awardCrown).toHaveBeenCalledTimes(crowns + 1);
   });

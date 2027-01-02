@@ -10,7 +10,7 @@ import {
   GestureResponderEvent,
   LayoutChangeEvent,
 } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { useColorScheme } from "nativewind";
 import { useAtom } from "jotai";
@@ -36,6 +36,7 @@ import {
   SlidersHorizontal,
   Trash2,
   User,
+  Undo2,
 } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { bookmarkSetVersion } from "@/lib/bookmark-set-version";
@@ -63,13 +64,21 @@ import {
 import { ReaderView } from "@tradersamwise/jiten-reader-react-native/reader-view";
 import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
-import { confirm } from "@/lib/confirm";
-import { setBookSaved } from "@/lib/saved-books";
+import { announce } from "@/lib/announce";
+import { alert, confirm } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
+import { tellNotSaved } from "@/lib/not-saved";
+import { useFeature } from "@/stores/flags";
+import { describeMissingText, setBookSaved } from "@/lib/saved-books";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
 const TOOLBAR_SIDE_MARGIN = 8;
 const ADVANCED_FADE_MS = 180;
+const HEADER_ICON = 24;
+/** In percent of the book, for a screen reader. */
+const JUMP_STEP = 5;
 const LOOKUP_MODE_NAMES = { auto: "automatic", word: "words", name: "names" };
 
 /** Of what is drawn but not seen, once it has faded: no screen reader and no Tab key finds it. */
@@ -83,6 +92,28 @@ const unseen = (isUnseen: boolean) => ({
     } as object,
   }),
 });
+
+/**
+ * As high as the icons and as the texts that the header has in turn, whatever the size of text. Were
+ * it lower with the settings open, the book would get another size, and be laid out anew twice.
+ */
+function HeaderRoom() {
+  return (
+    <View aria-hidden pointerEvents="none" className="w-0 overflow-hidden" testID="header-room">
+      <View className="flex-row items-center">
+        <View className="py-2">
+          <View style={{ height: HEADER_ICON }} />
+        </View>
+        <View className="py-2">
+          <Text className="text-sm font-semibold" numberOfLines={1}>
+            {/* A browser gives a line of a usual space no height. */}
+            {"\u00A0"}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
 
 const EXTERNAL_DICTS = [
   {
@@ -373,6 +404,36 @@ function JumpSlider({
     onJump(pct);
   };
 
+  const step = (by: number) => setPercent((now) => Math.max(0, Math.min(100, now + by)));
+  const jump = () => onJump(percent);
+  const actions: Record<string, () => void> = {
+    increment: () => step(JUMP_STEP),
+    decrement: () => step(-JUMP_STEP),
+    activate: jump,
+  };
+  // The book goes on to the left, as its pages do.
+  const keys: Record<string, () => void> = {
+    ArrowLeft: actions.increment,
+    ArrowRight: actions.decrement,
+    ArrowUp: actions.increment,
+    ArrowDown: actions.decrement,
+    Home: () => setPercent(0),
+    End: () => setPercent(100),
+    Enter: jump,
+    Escape: onDismiss,
+  };
+  const handleKeyDown = (e: KeyboardEvent) => {
+    const press = keys[e.key];
+    if (!press) return;
+    // Enter would go on to the button in the book, which has the focus again, and open this anew.
+    e.preventDefault();
+    if (!(e.repeat && press === jump)) press();
+  };
+  // The button that opens it is in the book's own page, which it covers.
+  useEffect(() => {
+    if (Platform.OS === "web") (trackRef.current as unknown as HTMLElement).focus();
+  }, []);
+
   const bg = isDark ? "#1c1c1e" : "#f2f2f7";
   const trackBg = isDark ? "#3a3a3c" : "#d1d1d6";
   const fillColor = isDark ? "#0a84ff" : "#007aff";
@@ -431,6 +492,21 @@ function JumpSlider({
             });
           }}
           style={{ height: 36, justifyContent: "center" }}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Place in the book"
+          accessibilityHint="Double-tap to go there"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-valuetext={`${percent}%`}
+          // iOS has events of its own for these, and would list them by name.
+          accessibilityActions={
+            Platform.OS === "android" ? Object.keys(actions).map((name) => ({ name })) : undefined
+          }
+          onAccessibilityTap={jump}
+          {...(Platform.OS === "web" && { tabIndex: 0, onKeyDown: handleKeyDown })}
+          onAccessibilityAction={(e) => actions[e.nativeEvent.actionName]?.()}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
           onResponderGrant={handleTouchStart}
@@ -477,14 +553,89 @@ function JumpSlider({
   );
 }
 
+/** The page's own foot has room for it, between the button for the next page and the percentage. */
+const FOOT = { height: 44, arrow: 48, percentage: 64 };
+
+/** To where the book was read before the slider was moved. */
+function WayBack({ percent, onPress }: { percent: string; onPress: () => void }) {
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        bottom: 0,
+        left: FOOT.arrow,
+        right: "50%",
+        height: FOOT.height,
+        paddingRight: FOOT.percentage / 2,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Pressable
+        onPress={onPress}
+        accessibilityLabel={`Back to ${percent}%`}
+        className="h-full flex-row items-center justify-center gap-1 px-2"
+      >
+        <Undo2 size={14} className="text-muted-foreground" />
+        <Text className="text-[13px] text-muted-foreground" numberOfLines={1}>
+          {percent}%
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const END_SHOWN_MS = 3000;
+
+/** Shown for a moment, each time that somebody tries to go on from the last page. */
+function EndOfBook({ times }: { times: number }) {
+  const [timesGone, setTimesGone] = useState(times);
+  useEffect(() => {
+    if (times === 0) return;
+    announce("End of the book");
+    const timer = setTimeout(() => setTimesGone(times), END_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [times]);
+  if (times === 0 || times === timesGone) return null;
+  return (
+    <View
+      pointerEvents="none"
+      aria-hidden
+      style={{ position: "absolute", bottom: FOOT.height, left: 0, right: 0, alignItems: "center" }}
+    >
+      <View className="rounded-full border border-border bg-muted px-4 py-2">
+        <Text className="text-sm text-foreground">End of the book</Text>
+      </View>
+    </View>
+  );
+}
+
+const isDialogOpen = () => document.querySelector("[aria-modal=true]") !== null;
+/** The card that opened the book can have it still, in the library that is hidden now. */
+const isFocusInView = () =>
+  document.activeElement !== document.body && !!document.activeElement?.getClientRects().length;
+
+/** The page can be sent strings by others too, such as an extension of the browser. */
+function parseMessage(data: string): { type?: string; key?: string } {
+  try {
+    return JSON.parse(data) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 export default function BookReaderScreen() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
   const goBack = useSafeGoBack("/reader");
+  const navigation = useNavigation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
   const userDb = useUserDb();
   const { dictDb, extendedDb } = useDatabase();
-  const { markDirty, triggerSync, lastPullAt } = useSync();
+  const { markDirty, triggerSync, lastPullAt, syncStatus } = useSync();
+  const canSync = syncStatus !== "disabled";
+  const hasSyosetu = useFeature("syosetu");
   const { getToken } = useAuth();
   const { webBgStyle } = useWebBackdrop(15);
   const [readerHeight, setReaderHeight] = useState(Dimensions.get("window").height);
@@ -498,9 +649,14 @@ export default function BookReaderScreen() {
     readerHighlightExcludedListIdsAtom,
   );
   const allLists = useListsStore((state) => state.lists);
+  const areListsLoaded = useListsStore((state) => state.listsLoaded);
   const highlightableLists = useMemo(
     () => allLists.filter((list) => !list.isDefault && !list.id.startsWith("_")),
     [allLists],
+  );
+  // The reader marks words, and a list can be of kanji alone.
+  const hasWordsToMark = highlightableLists.some(
+    ({ entryCount = 0, kanjiCount = 0 }) => entryCount > kanjiCount,
   );
   const [readerCounterFurigana, setReaderCounterFurigana] = useAtom(readerCounterFuriganaAtom);
   const [readerNameFurigana, setReaderNameFurigana] = useAtom(readerNameFuriganaAtom);
@@ -523,6 +679,7 @@ export default function BookReaderScreen() {
   }, [bookmarkedIds, listIdsByKey, readerHighlightExcludedListIds]);
 
   const [showSettings, setShowSettings] = useState(false);
+  const settingsSide = useSidePadding("page", "px-4");
   const [showAdvancedReadingPatterns, setShowAdvancedReadingPatterns] = useState(false);
   const [advancedReadingPatternsHeight, setAdvancedReadingPatternsHeight] = useState(0);
   const [advancedReadingPatternsAnim] = useState(() => new Animated.Value(0));
@@ -604,6 +761,12 @@ export default function BookReaderScreen() {
     ],
   );
 
+  const tellPartFailed = useCallback((part: "next" | "previous", err: unknown) => {
+    const what = part === "next" ? "The next part of the book" : "The part before this page";
+    const failure = describeLoadFailure(err, what);
+    if (failure) alert("Page not turned", `${failure}\n\nTurn the page again to retry.`);
+  }, []);
+
   const reader = useJapaneseReader({
     bookId: bookId ?? "",
     bookSource,
@@ -611,6 +774,7 @@ export default function BookReaderScreen() {
     settings: readerSettings,
     settingsActions: readerSettingsActions,
     isDark,
+    onPartFailed: tellPartFailed,
   });
 
   const {
@@ -634,6 +798,9 @@ export default function BookReaderScreen() {
     dismissJumpSlider,
     jumpPercent,
     jumpToPercent,
+    wayBack,
+    goWayBack,
+    timesPastEnd,
     createSettingsDraft,
     applySettingsDraft,
     patchBook,
@@ -646,11 +813,48 @@ export default function BookReaderScreen() {
     furiganaPins,
   } = reader;
 
+  useEffect(() => {
+    if (wayBack !== null)
+      return announce(`A button at the foot of the page goes back to ${wayBack}%`);
+  }, [wayBack]);
+
+  const {
+    explanation: sentenceExplanation,
+    explain: handleExplainText,
+    close: closeExplanation,
+  } = useSentenceExplanation({ getToken, bookTitle: book?.title ?? null });
+
+  const isPopupOpen = showLookupPopup || copyTooltip !== null;
+  const closePopup = useCallback(() => {
+    if (!isPopupOpen) return;
+    closeExplanation();
+    closeLookupPopup();
+  }, [closeExplanation, closeLookupPopup, isPopupOpen]);
+
+  // Once the book has another size, the word that the toolbar is beside is somewhere else.
+  const bookSizeRef = useRef("");
+  const [leftBehind, setLeftBehind] = useState<ReaderSelectionTooltip | null>(null);
+  const handleBookLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    // Hidden, as behind the page of a word on the website. It comes back as it was.
+    if (width === 0 || height === 0) return;
+    const nextHeight = Math.ceil(height);
+    setReaderHeight(nextHeight);
+    const size = `${Math.round(width)}x${nextHeight}`;
+    if (size !== bookSizeRef.current) setLeftBehind(copyTooltip);
+    bookSizeRef.current = size;
+  };
+
   // Not from behind another tab, which it would take the user out of.
   useFocusEffect(
     useCallback(() => {
-      if (missingBook) goBack();
-    }, [goBack, missingBook]),
+      if (!missingBook) return;
+      goBack();
+      if (!userDb || !bookId) return;
+      describeMissingText(userDb, bookId, { canSync, hasSyosetu })
+        .then((message) => message && alert("Text missing", message))
+        .catch((err) => console.warn("[reader] could not tell what the book lacks:", err));
+    }, [goBack, missingBook, userDb, bookId, canSync, hasSyosetu]),
   );
 
   const handleChooseFuriganaReading = useCallback(
@@ -658,9 +862,10 @@ export default function BookReaderScreen() {
       const run = furiganaPinTarget?.run;
       closeFuriganaPinSheet();
       if (!run) return;
-      setFuriganaPin(run, reading).catch((err) => {
-        console.error("[reader] could not pin a reading", err);
-      });
+      const since = Date.now();
+      setFuriganaPin(run, reading).catch((err) =>
+        tellNotSaved("Reading not saved", "Nothing was changed. Please try again.", err, since),
+      );
     },
     [closeFuriganaPinSheet, furiganaPinTarget?.run, setFuriganaPin],
   );
@@ -675,10 +880,11 @@ export default function BookReaderScreen() {
       "Every reading you pinned in this book goes back to the dictionary's.",
     );
     if (!ok) return;
+    const since = Date.now();
     try {
       await clearAllFuriganaPins();
     } catch (err) {
-      console.error("[reader] could not clear the pinned readings", err);
+      tellNotSaved("Readings not cleared", "Nothing was changed. Please try again.", err, since);
     }
   }, [clearAllFuriganaPins]);
 
@@ -686,15 +892,17 @@ export default function BookReaderScreen() {
     const run = furiganaPinTarget?.run;
     closeFuriganaPinSheet();
     if (!run) return;
-    clearFuriganaPin(run).catch((err) => {
-      console.error("[reader] could not remove a pinned reading", err);
-    });
+    const since = Date.now();
+    clearFuriganaPin(run).catch((err) =>
+      tellNotSaved("Reading not removed", "Nothing was changed. Please try again.", err, since),
+    );
   }, [clearFuriganaPin, closeFuriganaPinSheet, furiganaPinTarget?.run]);
 
   const openSettings = useCallback(() => {
+    closePopup();
     setDraftSettings(createSettingsDraft());
     setShowSettings(true);
-  }, [createSettingsDraft]);
+  }, [closePopup, createSettingsDraft]);
 
   const saveSettings = useCallback(() => {
     setShowSettings(false);
@@ -705,6 +913,47 @@ export default function BookReaderScreen() {
     setShowSettings(false);
     setDraftSettings(createSettingsDraft());
   }, [createSettingsDraft]);
+
+  // The button that opened them is gone. To the title, where Enter sets nothing off.
+  const settingsTitleRef = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !showSettings) return;
+    (settingsTitleRef.current as unknown as HTMLElement).focus();
+    return () => readerViewRef.current?.focus();
+  }, [readerViewRef, showSettings]);
+
+  /** Escape, pressed in the book or beside it. Dialogs and the slider take it themselves. */
+  const handleEscape = useCallback(() => {
+    if (showSettings) cancelSettings();
+    else closePopup();
+  }, [cancelSettings, closePopup, showSettings]);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "web") return;
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape" && !e.defaultPrevented && !isDialogOpen()) handleEscape();
+      };
+      document.addEventListener("keydown", handleKeyDown);
+      return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [handleEscape]),
+  );
+
+  const passToReader = readerViewProps?.onMessage;
+  const handleBookMessage = useCallback(
+    (data: string) => {
+      passToReader?.(data);
+      const { type, key } = parseMessage(data);
+      if (type === "key") {
+        if (key === "Escape") handleEscape();
+        else closePopup();
+      } else if (type === "ready" && Platform.OS === "web") {
+        // Its keys turn the pages. Not from a control that someone has gone to.
+        const isTaken = isDialogOpen() || isFocusInView();
+        if (navigation.isFocused() && !isTaken) readerViewRef.current?.focus();
+      }
+    },
+    [closePopup, handleEscape, navigation, passToReader, readerViewRef],
+  );
 
   const toggleSettings = useCallback(() => {
     if (showSettings) {
@@ -723,18 +972,14 @@ export default function BookReaderScreen() {
     ["nonJouyou", "Other"],
   ];
 
-  const furiganaRuleSections: {
-    title: string;
-    rules: [ReaderFuriganaRule, string][];
-  }[] = [
-    {
-      title: "Show When",
-      rules: [
-        ["matchAnyKanji", "Kanji"],
-        ["matchWordLevel", "Word level"],
-        ["matchIrregularReading", "Irregular"],
-      ],
-    },
+  const furiganaRules: [ReaderFuriganaRule, string, string][] = [
+    ["matchAnyKanji", "By kanji", "Words with a kanji of these levels."],
+    ["matchWordLevel", "By word", "Words of these levels."],
+    [
+      "matchIrregularReading",
+      "Special readings",
+      "Words of these levels that are not read as their kanji usually are, such as 今日 (きょう).",
+    ],
   ];
 
   const readingPatternRules: [ReaderFuriganaRule, string][] = [
@@ -768,17 +1013,6 @@ export default function BookReaderScreen() {
     [readerViewRef],
   );
 
-  const {
-    explanation: sentenceExplanation,
-    explain: handleExplainText,
-    close: closeExplanation,
-  } = useSentenceExplanation({ getToken, bookTitle: book?.title ?? null });
-
-  const handleCloseLookupPopup = useCallback(() => {
-    closeExplanation();
-    closeLookupPopup();
-  }, [closeExplanation, closeLookupPopup]);
-
   const handleLookupPopupTopChange = useCallback((top: number) => {
     if (top <= 0) return;
     setLookupPopupTop((prev) => (Math.abs(prev - top) < 1 ? prev : top));
@@ -798,17 +1032,17 @@ export default function BookReaderScreen() {
         className="flex-row items-center px-2 pb-2 border-b border-border bg-background"
         style={webBgStyle}
       >
+        <HeaderRoom />
         {showSettings ? (
           <>
             <Pressable onPress={cancelSettings} className="px-3 py-2">
               <Text className="text-sm font-semibold text-primary">Cancel</Text>
             </Pressable>
-            <Text
-              className="flex-1 text-base font-medium text-foreground text-center"
-              numberOfLines={1}
-            >
-              Reader Settings
-            </Text>
+            <View ref={settingsTitleRef} tabIndex={-1} className="flex-1 web:outline-none">
+              <Text className="text-base font-medium text-foreground text-center" numberOfLines={1}>
+                Reader Settings
+              </Text>
+            </View>
             <Pressable onPress={saveSettings} className="px-3 py-2">
               <Text className="text-sm font-semibold text-primary">Save</Text>
             </Pressable>
@@ -816,7 +1050,7 @@ export default function BookReaderScreen() {
         ) : (
           <>
             <Pressable onPress={() => goBack()} className="p-2" accessibilityLabel="Back">
-              <ChevronLeft size={24} className="text-foreground" />
+              <ChevronLeft size={HEADER_ICON} className="text-foreground" />
             </Pressable>
             <Text className="flex-1 text-base font-medium text-foreground" numberOfLines={1}>
               {book?.title ?? ""}
@@ -865,19 +1099,28 @@ export default function BookReaderScreen() {
       <View className="flex-1" style={{ backgroundColor: isDark ? "#18181b" : "#fafaf9" }}>
         {readerViewProps ? (
           <>
-            <View
-              style={{ flex: 1 }}
-              onLayout={(e) => {
-                const nextHeight = Math.ceil(e.nativeEvent.layout.height);
-                if (nextHeight > 0) setReaderHeight(nextHeight);
-              }}
-            >
-              <ReaderView ref={readerViewRef} {...readerViewProps} />
+            <View style={{ flex: 1 }} onLayout={handleBookLayout}>
+              {/* Not read out behind what covers it. */}
+              <View
+                style={{ flex: 1 }}
+                collapsable={false}
+                aria-hidden={showSettings || showJumpSlider}
+              >
+                <ReaderView
+                  ref={readerViewRef}
+                  {...readerViewProps}
+                  onMessage={handleBookMessage}
+                />
+              </View>
               {showSettings && (
                 <ScrollView
-                  className="absolute left-0 right-0 top-0 px-4 py-3 border-b border-border bg-background gap-3"
+                  className="absolute left-0 right-0 top-0 py-3 border-b border-border bg-background gap-3"
                   style={{ zIndex: 1000, elevation: 20, maxHeight: "100%" }}
-                  contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
+                  contentContainerStyle={{
+                    gap: 12,
+                    paddingBottom: 16,
+                    paddingHorizontal: settingsSide,
+                  }}
                   showsVerticalScrollIndicator={false}
                 >
                   <View className="flex-row items-center justify-center gap-4">
@@ -890,11 +1133,11 @@ export default function BookReaderScreen() {
                       }
                       disabled={draftSettings.fontSize <= 14}
                       accessibilityLabel="Smaller text"
-                      className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize <= 14 ? "opacity-30" : ""}`}
+                      className={`min-h-10 min-w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize <= 14 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A-</Text>
                     </Pressable>
-                    <Text className="text-base text-foreground w-8 text-center">
+                    <Text className="text-base text-foreground min-w-8 text-center">
                       {draftSettings.fontSize}
                     </Text>
                     <Pressable
@@ -906,7 +1149,7 @@ export default function BookReaderScreen() {
                       }
                       disabled={draftSettings.fontSize >= 32}
                       accessibilityLabel="Larger text"
-                      className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize >= 32 ? "opacity-30" : ""}`}
+                      className={`min-h-10 min-w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize >= 32 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A+</Text>
                     </Pressable>
@@ -935,62 +1178,64 @@ export default function BookReaderScreen() {
                     </View>
                   ) : null}
 
-                  {furiganaRuleSections.map(({ title, rules }) => (
-                    <View key={title} className="gap-2">
-                      <Text className="text-xs text-muted-foreground text-center uppercase tracking-wide">
-                        {title === "Show When" ? "Show Furigana" : title}
-                      </Text>
-                      {rules.map(([rule, label]) => (
-                        <View
-                          key={rule}
-                          className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 gap-2"
-                        >
-                          <View className="flex-row items-center justify-between gap-3">
-                            <Text className="text-sm font-medium text-foreground">{label}</Text>
-                            <Text className="text-[11px] text-muted-foreground">
-                              {formatSelectedLevels(rule)}
-                            </Text>
-                          </View>
-                          <View className="flex-row flex-wrap gap-1.5">
-                            {matchLevelOptions.map(([level, levelLabel]) => (
-                              <Pressable
-                                key={`${rule}-${level}`}
-                                accessibilityLabel={`${label}, ${levelLabel}`}
-                                selected={draftSettings.furiganaRuleLevels[rule][level]}
-                                onPress={() =>
-                                  setDraftSettings((prev) => ({
-                                    ...prev,
-                                    furiganaRuleLevels: {
-                                      ...prev.furiganaRuleLevels,
-                                      [rule]: {
-                                        ...prev.furiganaRuleLevels[rule],
-                                        [level]: !prev.furiganaRuleLevels[rule][level],
-                                      },
+                  <View className="gap-2">
+                    <Text className="text-xs text-muted-foreground text-center uppercase tracking-wide">
+                      Show Furigana
+                    </Text>
+                    <Text className="text-xs text-muted-foreground text-center">
+                      A word gets furigana if one of these fits.
+                    </Text>
+                    {furiganaRules.map(([rule, label, about]) => (
+                      <View
+                        key={rule}
+                        className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 gap-2"
+                      >
+                        <View className="flex-row items-center justify-between gap-3">
+                          <Text className="text-sm font-medium text-foreground">{label}</Text>
+                          <Text className="text-[11px] text-muted-foreground">
+                            {formatSelectedLevels(rule)}
+                          </Text>
+                        </View>
+                        <Text className="text-xs text-muted-foreground">{about}</Text>
+                        <View className="flex-row flex-wrap gap-1.5">
+                          {matchLevelOptions.map(([level, levelLabel]) => (
+                            <Pressable
+                              key={`${rule}-${level}`}
+                              accessibilityLabel={`${label}, ${levelLabel}`}
+                              selected={draftSettings.furiganaRuleLevels[rule][level]}
+                              onPress={() =>
+                                setDraftSettings((prev) => ({
+                                  ...prev,
+                                  furiganaRuleLevels: {
+                                    ...prev.furiganaRuleLevels,
+                                    [rule]: {
+                                      ...prev.furiganaRuleLevels[rule],
+                                      [level]: !prev.furiganaRuleLevels[rule][level],
                                     },
-                                  }))
-                                }
-                                className={`px-3 py-1.5 rounded-full border ${
+                                  },
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-full border ${
+                                draftSettings.furiganaRuleLevels[rule][level]
+                                  ? "bg-foreground border-foreground"
+                                  : "bg-background/40 border-border"
+                              }`}
+                            >
+                              <Text
+                                className={`text-xs font-medium ${
                                   draftSettings.furiganaRuleLevels[rule][level]
-                                    ? "bg-foreground border-foreground"
-                                    : "bg-background/40 border-border"
+                                    ? "text-background"
+                                    : "text-muted-foreground"
                                 }`}
                               >
-                                <Text
-                                  className={`text-xs font-medium ${
-                                    draftSettings.furiganaRuleLevels[rule][level]
-                                      ? "text-background"
-                                      : "text-muted-foreground"
-                                  }`}
-                                >
-                                  {levelLabel}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
+                                {levelLabel}
+                              </Text>
+                            </Pressable>
+                          ))}
                         </View>
-                      ))}
-                    </View>
-                  ))}
+                      </View>
+                    ))}
+                  </View>
 
                   <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3">
                     <SwitchRow
@@ -1214,7 +1459,15 @@ export default function BookReaderScreen() {
                       className="gap-3"
                       labelClassName="font-medium"
                     />
-                    {draftSettings.readerBookmarkHighlights && highlightableLists.length > 0 && (
+                    {draftSettings.readerBookmarkHighlights &&
+                      areListsLoaded &&
+                      !hasWordsToMark && (
+                        <Text className="mt-3 text-xs text-muted-foreground">
+                          No words to mark yet: only those in your own lists are marked, not those
+                          in the default lists.
+                        </Text>
+                      )}
+                    {draftSettings.readerBookmarkHighlights && hasWordsToMark && (
                       <View className="mt-3 gap-2">
                         <Text className="text-xs text-muted-foreground">
                           Every list at once marks about a third of a page. Tap a list to leave it
@@ -1271,7 +1524,7 @@ export default function BookReaderScreen() {
               )}
             </View>
 
-            {copyTooltip && (
+            {copyTooltip && copyTooltip !== leftBehind && (
               <HighlightToolbar
                 tooltip={copyTooltip}
                 readerHeight={readerHeight}
@@ -1285,12 +1538,29 @@ export default function BookReaderScreen() {
               />
             )}
 
+            {wayBack !== null && !showSettings && !showJumpSlider && (
+              <WayBack
+                percent={wayBack}
+                onPress={() => {
+                  void goWayBack();
+                  readerViewRef.current?.focus();
+                }}
+              />
+            )}
+            <EndOfBook times={timesPastEnd} />
+
             {showJumpSlider && (
               <JumpSlider
                 initialPercent={jumpPercent}
                 isDark={isDark}
-                onJump={jumpToPercent}
-                onDismiss={dismissJumpSlider}
+                onJump={(percent) => {
+                  void jumpToPercent(percent);
+                  readerViewRef.current?.focus();
+                }}
+                onDismiss={() => {
+                  dismissJumpSlider();
+                  readerViewRef.current?.focus();
+                }}
               />
             )}
 
@@ -1311,7 +1581,7 @@ export default function BookReaderScreen() {
               errorMessage={lookupError}
               query={lookupQuery}
               explanation={visibleSentenceExplanation}
-              onClose={handleCloseLookupPopup}
+              onClose={closePopup}
               onPanelTopChange={handleLookupPopupTopChange}
               results={lookupResults}
             />

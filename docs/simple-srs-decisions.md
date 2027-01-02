@@ -67,6 +67,26 @@ The RTK review list cannot reach the branch at all — `lib/rtk-review.ts` write
 `flashcard_mode 'srs'` and its multi-scope forces FSRS. That correction is worth recording
 because the opposite was asserted before it was checked.
 
+### More than ten, if the learner asks for them (2027-01-01)
+
+"Continue Studying" at the end of a session tops it up to the cap: the allowance is what is left of
+it after the unseen cards that were answered. A fresh one each time would let ten taps introduce a
+hundred new cards to a learner who only meant to go on.
+
+"Study 10 more new cards" does give a fresh allowance, on purpose. It is mostly alone on that page, as
+"Continue Studying" is there only while it would find a card:
+
+- **It was possible all along.** Opening the list again begins a session with ten new cards, so the
+  cap was never one for the day. The button only saves leaving the list and coming back.
+- **It says what it does.** The number of new cards is on it, and it is a button of its own: what
+  is due is finished without it.
+- **The schedule is the same.** It clears what the session counted and loads the queue, as opening
+  the list does. A test studies a list both ways and compares the words asked, each card's stage and
+  interval, and the sessions.
+
+What it costs is as before: every card that is begun comes back for months, so who presses it each
+day has the reviews of a higher cap.
+
 ## Already-ratcheted decks are repaired, not left to recover (2026-10-13)
 
 Fixing the rule does not fix the stored intervals. A deck the bug has flattened is 8,000
@@ -337,6 +357,48 @@ words and the learning steps. Mean of the seven days up to the day named:
   for each session the load would go by how often the list is opened.
 - A card is right as often in the simulation whatever its age, and no day is missed. So the table
   compares the settings, and is no forecast for a learner.
+
+## "Review Now" brings the cards of the next 20 minutes (2027-01-01)
+
+When an FSRS session has nothing else left it waits for the cards in a learning step, and "Review
+Now" brings them sooner. It brought one card, and the next one needed another press: eleven such
+screens on the first day with ten new words. One press now brings every waiting card that is due
+within 20 minutes of the first one. Nothing comes without a press, and a card under review is never
+brought forward.
+
+`yarn simulate:review-now`: ten new words a day for 90 days, the app's own scheduler, 8 seconds for
+an answer, nine in ten right, the mean of four runs. "Waits a minute" presses only if the next card
+takes longer than that. Figures for a day leave the first week out; "known" is the share of all
+words that would be remembered on day 90:
+
+| steps     | learner        | a press brings | waiting screens on day 1 | a day | answers a day | minutes a day | known | known\* |
+| --------- | -------------- | -------------- | ------------------------ | ----- | ------------- | ------------- | ----- | ------- |
+| 1m 10m    | never presses  | -              | 2.3                      | 5.7   | 56.9          | 17.8          | 95.8  | 95.8    |
+| 1m 10m    | waits a minute | one            | 11.0                     | 13.6  | 57.5          | 9.0           | 95.8  | 95.6    |
+| 1m 10m    | waits a minute | 20 minutes     | 2.3                      | 2.8   | 56.8          | 8.3           | 95.8  | 95.6    |
+| 1m 10m    | waits a minute | all            | 2.3                      | 2.8   | 56.8          | 8.3           | 95.8  | 95.6    |
+| 1m 10m    | always presses | one            | 11.0                     | 13.5  | 57.0          | 7.6           | 95.8  | 95.5    |
+| 1m 10m    | always presses | 20 minutes     | 1.8                      | 1.7   | 57.0          | 7.6           | 95.8  | 95.5    |
+| 1m 10m    | always presses | all            | 1.8                      | 1.7   | 57.0          | 7.6           | 95.8  | 95.5    |
+| 1m 10m 3h | never presses  | -              | 4.3                      | 8.0   | 60.0          | 203.2         | 95.8  | 95.8    |
+| 1m 10m 3h | waits a minute | one            | 13.3                     | 16.0  | 60.1          | 9.7           | 95.8  | 95.6    |
+| 1m 10m 3h | waits a minute | 20 minutes     | 3.8                      | 4.2   | 59.6          | 9.0           | 95.8  | 95.6    |
+| 1m 10m 3h | waits a minute | all            | 3.3                      | 3.6   | 59.7          | 8.8           | 95.8  | 95.6    |
+| 1m 10m 3h | always presses | one            | 13.3                     | 15.9  | 59.5          | 7.9           | 95.7  | 95.4    |
+| 1m 10m 3h | always presses | 20 minutes     | 3.3                      | 3.1   | 60.1          | 8.0           | 95.8  | 95.5    |
+| 1m 10m 3h | always presses | all            | 3.0                      | 2.8   | 59.7          | 8.0           | 95.8  | 95.5    |
+
+- **FSRS cannot show harm from answering early.** The step that is passed brings the same next
+  interval and the same stability after ten seconds as after half an hour. So "known" had to come
+  out the same, and is no proof that an early answer does no harm.
+- **\* is an assumption, not a measurement:** a right answer in a step leaves the word up to half as
+  strong, by the share of the step that was not waited for. Even so a learner who presses ends
+  within half a point of one who never does, and as the old button brought the same cards just as
+  early, one by one, the change itself costs nothing.
+- **Why 20 minutes and not all.** With the default steps the two are the same. They differ for a
+  list with a long step of its own: three hours are set so that the word is asked after three hours,
+  and a press for the short steps should not undo that. Once such a card is the next one, a press
+  does bring it. Anki's "learn ahead limit" is 20 minutes as well, but shows the cards unasked.
 
 ## FSRS counts study days (2026-12-29)
 

@@ -9,11 +9,87 @@ import type { AppVariables } from "../types";
 // Reverse-proxy for external sites that reject cross-origin/host-mismatched
 // requests, at /proxy/:route/*. In prod a vercel.json rewrite brings these paths
 // here as they are; the local dev server mounts the same app.
-const ORIGINS: Record<string, string> = {
-  aozora: "https://www.aozora.gr.jp",
-  "syosetu-api": "https://api.syosetu.com",
-  syosetu: "https://ncode.syosetu.com",
+interface Site {
+  origin: string;
+  /** The addresses there that the app asks for, by their path and what follows it. */
+  takes: (path: string, query: string) => boolean;
+  /** Only for `yarn serve:dev`. */
+  isForDevelopment?: true;
+}
+
+/** What `searchNovels()` in lib/syosetu-api.ts sends, each once. */
+const SEARCH: Record<string, RegExp> = {
+  word: /./s,
+  out: /^json$/,
+  lim: /^\d\d$/,
+  order: /^hyoka$/,
+  of: /^[a-z]+(?:-[a-z]+)*$/,
 };
+
+const SITES: Record<string, Site> = {
+  // The list of all books, and their pages (lib/aozora-api.ts).
+  aozora: {
+    origin: "https://www.aozora.gr.jp",
+    takes: (path, query) =>
+      query === "" &&
+      (path === "/index_pages/list_person_all_extended_utf8.zip" ||
+        /^\/cards\/\d+\/files\/[\w-]+\.html$/.test(path)),
+  },
+  "syosetu-api": {
+    origin: "https://api.syosetu.com",
+    takes: (path, query) => {
+      const asked = [...new URLSearchParams(query)];
+      return (
+        path === "/novelapi/api/" &&
+        new Set(asked.map(([name]) => name)).size === asked.length &&
+        asked.some(([name]) => name === "word") &&
+        asked.every(([name, value]) => Object.hasOwn(SEARCH, name) && SEARCH[name].test(value))
+      );
+    },
+  },
+  // A novel, a further page of its chapters, and a chapter. Syosetu refuses them to the website's
+  // server, so the website does not ask, see `areNovelsRefused`.
+  syosetu: {
+    origin: "https://ncode.syosetu.com",
+    takes: (path, query) =>
+      /^\/n\d+[a-z]*\/(?:\d+\/)?$/.test(path) && (query === "" || /^p=\d+$/.test(query)),
+    isForDevelopment: true,
+  },
+};
+
+let isDevelopment = false;
+
+/** For a developer's own computer, which Syosetu answers. */
+export function allowNovels(areAllowed = true): void {
+  isDevelopment = areAllowed;
+}
+
+/** The site, if the app asks it for such an address. */
+const siteFor = ({ origin, pathname, search }: URL): Site | undefined =>
+  Object.values(SITES).find(
+    (site) =>
+      site.origin === origin &&
+      (isDevelopment || !site.isForDevelopment) &&
+      site.takes(pathname, search.slice(1)),
+  );
+
+/** A site has one or two, such as to the address with a slash at its end. */
+const MAX_REDIRECTS = 3;
+
+/** Follows a redirect only to where the app could have asked itself. Null if it leads elsewhere. */
+async function fetchFrom(site: Site, url: URL, init: RequestInit): Promise<Response | null> {
+  for (let redirects = 0; ; redirects++) {
+    const headers = { ...init.headers, referer: `${site.origin}/` };
+    const response = await fetch(url.href, { ...init, headers, redirect: "manual" });
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status > 399 || !location) return response;
+    await response.body?.cancel();
+    const next = URL.canParse(location, url) ? new URL(location, url) : null;
+    const nextSite = next && siteFor(next);
+    if (!nextSite || redirects === MAX_REDIRECTS) return null;
+    [site, url] = [nextSite, next];
+  }
+}
 
 /**
  * For how many seconds Vercel may answer from its own copy, rather than ask the site again.
@@ -35,28 +111,34 @@ async function handleProxy(c: Context) {
   // From the address itself, since Hono decodes a path, and %2F is not the same as /.
   const { pathname, search } = new URL(c.req.url);
   const [, route, path] = pathname.match(/^\/proxy\/([^/]*)\/(.*)$/) ?? [];
-  if (!route || !Object.hasOwn(ORIGINS, route)) {
+  if (!route || !Object.hasOwn(SITES, route)) {
     return c.json({ error: "Unknown proxy route" }, 404);
   }
 
   // Vercel can add which file of api/ it ran to the query. The rest goes on as it is.
   const asked = search.slice(1).split("&");
   const query = asked.filter((part) => !VERCEL_ROUTE.test(part)).join("&");
-  const targetUrl = `${ORIGINS[route]}/${path}${query ? `?${query}` : ""}`;
+  const target = new URL(`${SITES[route].origin}/${path}${query ? `?${query}` : ""}`);
+  const site = siteFor(target);
+  if (site !== SITES[route]) {
+    // Syosetu's own answer, by which the app knows what to say.
+    const isRefused = SITES[route].isForDevelopment && !isDevelopment;
+    return c.json({ error: "Not an address that the app uses" }, isRefused ? 403 : 404);
+  }
 
   const start = Date.now();
   try {
-    const upstream = await fetch(targetUrl, {
+    const upstream = await fetchFrom(site, target, {
       // No explicit Host header: undici treats it as a forbidden header and sets
-      // it from targetUrl's host anyway, which is already the correct upstream.
+      // it from the address anyway, which is already the correct upstream.
       headers: {
-        referer: `${ORIGINS[route]}/`,
         "user-agent": c.req.header("user-agent") ?? "Mozilla/5.0 (compatible)",
         accept: c.req.header("accept") ?? "*/*",
       },
       // Nor is there anyone to wait for the site once the app has given up.
       signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(TIME_LIMIT_MS)]),
     });
+    if (!upstream) return c.json({ error: "The site sent the app somewhere else" }, 502);
     if (Number(upstream.headers.get("content-length")) > MAX_BYTES) {
       await upstream.body?.cancel();
       return c.json({ error: "The answer of the site is too large" }, 502);
@@ -83,7 +165,7 @@ async function handleProxy(c: Context) {
     return c.body(stream, status);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Proxy error for ${targetUrl}:`, msg);
+    console.error(`Proxy error for ${target.href}:`, msg);
     const isTimeout = err instanceof Error && err.name === "TimeoutError";
     return c.json({ error: `Proxy error: ${msg}` }, isTimeout ? 504 : 502);
   }

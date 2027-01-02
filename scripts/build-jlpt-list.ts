@@ -23,6 +23,7 @@ import { loadJMdictFrequencies } from "./lib/jmdict-freq";
 import { loadNovelFrequencies, matchNovelFrequencies, type EntryForms } from "./lib/novel-freq";
 import { CACHE_DIR } from "./lib/download";
 import { loadJlptVocab, downloadJlptCsvs } from "./lib/jlpt";
+import { getFromRelease, isCommonWord } from "./lib/jmdict-release";
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(PROJECT_ROOT, "data");
@@ -137,21 +138,6 @@ function isInflectable(word: JMdictWord): boolean {
   );
 }
 
-function loadJMdictSimplified(): JMdictData {
-  // Find the cached jmdict-eng JSON
-  const files = fs
-    .readdirSync(CACHE_DIR)
-    .filter((f) => f.startsWith("jmdict-eng-") && f.endsWith(".json"));
-  if (files.length === 0) {
-    throw new Error(
-      "No jmdict-eng JSON found in .cache/. Run yarn build:db first to download JMdict data.",
-    );
-  }
-  const jsonPath = path.join(CACHE_DIR, files[0]);
-  console.log(`  Loading JMdict simplified: ${files[0]}`);
-  return JSON.parse(fs.readFileSync(jsonPath, "utf-8"));
-}
-
 function shouldExclude(word: JMdictWord): boolean {
   // Check if ALL senses have excluded POS or misc tags
   return word.sense.every((s) => {
@@ -181,10 +167,9 @@ async function main() {
 
   // 1. Load JMdict simplified to get common entries list + metadata
   console.log("1. Loading JMdict simplified JSON...");
-  const jmdict = loadJMdictSimplified();
-  const commonWords = jmdict.words.filter(
-    (w) => w.kanji.some((k) => k.common) || w.kana.some((k) => k.common),
-  );
+  const jmdictFile = await getFromRelease("jmdict-eng");
+  const jmdict: JMdictData = JSON.parse(fs.readFileSync(jmdictFile, "utf-8"));
+  const commonWords = jmdict.words.filter(isCommonWord);
   console.log(`   ${jmdict.words.length} total entries, ${commonWords.length} common entries`);
 
   // 2. Load Waller JLPT vocab (primary source)

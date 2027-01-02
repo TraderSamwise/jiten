@@ -3,12 +3,15 @@ import { View, ScrollView, ActivityIndicator } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GameTally } from "@/components/GameTally";
+import { countOf, describeKnown } from "@/lib/describe-count";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
   useWebBackdrop,
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
+import { GameNeedsAccount } from "@/components/GameNeedsAccount";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { BlankSentence } from "@/components/fill-blank/BlankSentence";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
@@ -28,6 +31,7 @@ import { useFillBlankQuestions } from "@/hooks/useFillBlankQuestions";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { useSingleRun } from "@/hooks/useSingleRun";
 import { playEntryAudio } from "@/lib/audio";
+import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import {
@@ -37,7 +41,10 @@ import {
 } from "@/lib/fill-blank-candidates";
 import { X, Settings } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
-import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
+import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
+import { logPracticeEvent } from "@/lib/practice-logger";
+import { useGameClock } from "@/hooks/useGameClock";
+import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { useAtom, useAtomValue } from "jotai";
 import {
   dayResetHourAtom,
@@ -46,6 +53,7 @@ import {
   fillBlankShowFuriganaAtom,
   fillBlankWordFilterAtom,
 } from "@/stores/settings";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const HEADER_HEIGHT = 52;
 /** How long an answered question stays on screen before the next one. */
@@ -54,11 +62,12 @@ const REVIEW_PAUSE_MS = 1800;
 type Phase = "select" | "loading" | "playing" | "done";
 
 function FillBlankScreen() {
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, recordings } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty } = useSync();
@@ -86,13 +95,15 @@ function FillBlankScreen() {
   const [endTime, setEndTime] = useState(0);
   const [totalPlayable, setTotalPlayable] = useState(0);
 
+  const clock = useGameClock();
   const roundStartTime = useRef(0);
-  const sessionIdRef = useRef("");
+  const sessionRef = useRef<GameSession | null>(null);
   const sessionDirtyRef = useRef(false);
   const answeredRef = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const round = questions.rounds[currentIndex];
+  usePrepareRecordings(playAudio, [round?.entry.id, questions.rounds[currentIndex + 1]?.entry.id]);
   const canPlay = isSignedIn && !!env.API_BASE_URL;
 
   useEffect(() => {
@@ -110,32 +121,22 @@ function FillBlankScreen() {
   // Timed from when the question appears, not from when the index moved — a wait
   // for the next batch shouldn't count as the player's response time.
   useEffect(() => {
-    if (round) roundStartTime.current = Date.now();
-  }, [round]);
+    if (round) roundStartTime.current = clock.now();
+  }, [round, clock]);
 
   // The queue ran dry and nothing more is coming — that's the end of the round
   useEffect(() => {
     if (phase !== "playing" || round || questions.hasMore || chosenIndex !== null) return;
-    setEndTime(Date.now());
+    setEndTime(clock.now());
     setPhase("done");
-  }, [phase, round, questions.hasMore, chosenIndex]);
+  }, [phase, round, questions.hasMore, chosenIndex, clock]);
 
-  useEffect(() => {
-    if (phase !== "done" || !drizzleDb || !listId || !sessionIdRef.current) return;
-    logSessionSummary(drizzleDb, {
-      sessionId: sessionIdRef.current,
-      listId,
-      practiceMode: "fill_blank_game",
-      startedAt: new Date(startTime).toISOString(),
-      durationMs: Date.now() - startTime,
-      totalItems: correctCount + incorrectCount,
-      correctCount,
-    })
-      .then(markDirty)
-      .catch(() => {});
-    // Logged once, when the round ends
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
+  useStoreGameSession(sessionRef, {
+    listId,
+    practiceMode: "fill_blank_game",
+    isDone: phase === "done",
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
+  });
 
   const startGame = useSingleRun(async () => {
     if (!dictDb || !listId) return;
@@ -155,6 +156,8 @@ function FillBlankScreen() {
     const playable = toPlayableFillBlankEntries(ordered);
     const askable = toAskableEntries(playable);
     if (askable.length === 0) {
+      if (entries.length < MIN_FILL_BLANK_WORDS)
+        return setStartError(describeKnown(entries.length));
       setStartError(
         `This needs ${MIN_FILL_BLANK_WORDS} words that differ in spelling and sound, so every question has four choices.`,
       );
@@ -168,7 +171,6 @@ function FillBlankScreen() {
     setCorrectCount(0);
     setIncorrectCount(0);
     setEndTime(0);
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
     setPhase("loading");
 
     let produced = 0;
@@ -188,8 +190,9 @@ function FillBlankScreen() {
       return;
     }
 
-    setStartTime(Date.now());
-    roundStartTime.current = Date.now();
+    setStartTime(clock.now());
+    sessionRef.current = beginGameSession();
+    roundStartTime.current = clock.now();
     setPhase("playing");
   });
 
@@ -200,6 +203,7 @@ function FillBlankScreen() {
     answeredRef.current = true;
 
     const isCorrect = index === round.answerIndex;
+    if (sessionRef.current) countAnswer(sessionRef.current, { correct: isCorrect });
     if (isCorrect) setCorrectCount((c) => c + 1);
     else setIncorrectCount((c) => c + 1);
     setChosenIndex(index);
@@ -218,13 +222,13 @@ function FillBlankScreen() {
         resetHour: dayResetHour,
         correct: isCorrect,
         assisted: false,
-        responseMs: Date.now() - roundStartTime.current,
+        responseMs: clock.now() - roundStartTime.current,
         typedAnswer: round.options[index].surface,
-        sessionId: sessionIdRef.current,
+        sessionId: sessionRef.current?.id,
       }).catch(() => {});
     }
 
-    if (playAudio && audioDb) playEntryAudio(audioDb, round.entry.id);
+    if (playAudio && recordings) playEntryAudio(recordings, round.entry.id);
 
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
     advanceTimer.current = setTimeout(() => {
@@ -297,50 +301,44 @@ function FillBlankScreen() {
       )}
 
       {phase === "select" && (
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-          <GameSelectScreen
-            title="Fill in the Blank"
-            subtitle="Choose the word that completes the sentence"
-            wordFilter={wordFilter}
-            selectedFilter={selectedFilter}
-            onFilterChange={setSelectedFilter}
-            onStart={startGame}
-            disabled={!canPlay}
-            minEntries={MIN_FILL_BLANK_WORDS}
-          >
-            <View className="gap-3 mb-6">
-              <SwitchRow
-                label="Show readings"
-                value={showFurigana}
-                onValueChange={setShowFurigana}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Translation when answered"
-                value={showEnglish}
-                onValueChange={setShowEnglish}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Audio on answer"
-                value={playAudio}
-                onValueChange={setPlayAudio}
-                labelClassName="text-base"
-              />
-            </View>
+        <GameSelectScreen
+          title="Fill in the Blank"
+          subtitle="Choose the word that completes the sentence"
+          wordFilter={wordFilter}
+          selectedFilter={selectedFilter}
+          onFilterChange={setSelectedFilter}
+          onStart={startGame}
+          disabled={!canPlay}
+          minEntries={MIN_FILL_BLANK_WORDS}
+        >
+          <View className="gap-3 mb-6">
+            <SwitchRow
+              label="Show readings"
+              value={showFurigana}
+              onValueChange={setShowFurigana}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Translation when answered"
+              value={showEnglish}
+              onValueChange={setShowEnglish}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Audio on answer"
+              value={playAudio}
+              onValueChange={setPlayAudio}
+              labelClassName="text-base"
+            />
+          </View>
 
-            {!canPlay && (
-              <Text className="text-sm text-destructive text-center mb-4">
-                Questions are written fresh each round, so this game needs you signed in and online.
-              </Text>
-            )}
-            {startError && (
-              <AnnouncedText className="text-sm text-destructive text-center mb-4">
-                {startError}
-              </AnnouncedText>
-            )}
-          </GameSelectScreen>
-        </ScrollView>
+          {!canPlay && <GameNeedsAccount />}
+          {startError && (
+            <AnnouncedText className="text-sm text-destructive text-center mb-4">
+              {startError}
+            </AnnouncedText>
+          )}
+        </GameSelectScreen>
       )}
 
       {phase === "loading" && (
@@ -355,7 +353,7 @@ function FillBlankScreen() {
           <View className="flex-row items-center justify-between px-4 py-2">
             {total > 0 ? (
               <View className="flex-row items-center gap-1.5">
-                <Text className="text-sm font-medium text-green-500">{correctCount}</Text>
+                <Text className="text-sm font-medium text-success">{correctCount}</Text>
                 <Text className="text-sm text-muted-foreground">/{total}</Text>
               </View>
             ) : (
@@ -403,32 +401,23 @@ function FillBlankScreen() {
       )}
 
       {phase === "done" && (
-        <View className="flex-1 justify-center px-6">
+        <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
           <Text className="text-3xl font-bold text-foreground text-center mb-6">Done!</Text>
 
           <View className="items-center gap-2 mb-8">
             <Text className="text-lg text-muted-foreground">
-              {total} questions in {Math.round(elapsedSeconds)}s
+              {countOf(total, "question")} in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
-              <Text className="text-2xl font-semibold text-green-500">{correctCount}</Text>
+              <Text className="text-2xl font-semibold text-success">{correctCount}</Text>
               <Text className="text-2xl font-semibold text-muted-foreground">/{total}</Text>
             </View>
-            <View className="flex-row items-center gap-3">
-              <Text className="text-sm text-green-500">{correctCount} correct</Text>
-              <Text className="text-sm text-red-400">{incorrectCount} wrong</Text>
-            </View>
+            <GameTally correct={correctCount} wrong={incorrectCount} />
             {/* Set whenever a batch was dropped, so a short round is never unexplained */}
-            {questions.quotaExhausted ? (
-              <Text className="text-sm text-yellow-500 text-center mt-2">
-                That&apos;s the daily AI limit — the round ended here. It resets tomorrow.
+            {questions.error && (
+              <Text className="text-sm text-warning text-center mt-2">
+                Some questions couldn&apos;t be written: {questions.error}
               </Text>
-            ) : (
-              questions.error && (
-                <Text className="text-sm text-yellow-500 text-center mt-2">
-                  Some questions couldn&apos;t be written: {questions.error}
-                </Text>
-              )
             )}
           </View>
 

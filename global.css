@@ -73,11 +73,14 @@ body.has-navbar::before {
     --secondary: 240 4.8% 95.9%;
     --secondary-foreground: 240 5.9% 10%;
     --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
+    --muted-foreground: 240 3.8% 42%;
     --accent: 240 4.8% 95.9%;
     --accent-foreground: 240 5.9% 10%;
     --destructive: 0 72.2% 48%;
     --destructive-text: 0 72.2% 48%;
+    --success-text: 142.4 71.8% 29.2%;
+    --warning-text: 35.5 91.7% 32%;
+    --link-text: 221.2 83.2% 53.3%;
     --destructive-foreground: 0 0% 98%;
     --border: 240 5.9% 90%;
     --input: 240 5.9% 90%;
@@ -98,6 +101,9 @@ body.has-navbar::before {
     --accent-foreground: 0 0% 98%;
     --destructive: 0 62.8% 30.6%;
     --destructive-text: 0 90.6% 70.8%;
+    --success-text: 142.1 70.6% 45.3%;
+    --warning-text: 45.4 93.4% 47.5%;
+    --link-text: 213.1 93.9% 67.8%;
     --destructive-foreground: 0 0% 98%;
     --border: 240 3.7% 15.9%;
     --input: 240 3.7% 15.9%;

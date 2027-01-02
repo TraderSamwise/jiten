@@ -74,6 +74,8 @@ export function verbFormsAtEdges(text: string, start: number, end: number): stri
  */
 export function isClearlyVerbForm(word: string, reasons: readonly string[]): boolean {
   if (/する?$/.test(word) || reasons.includes(SURU_NOUN_REASON)) return false;
+  // 悪すぎる is mostly the end of 最悪すぎる.
+  if (reasons.includes("excess")) return false;
   return !["masu-stem", "imperative"].includes(reasons.join());
 }
 

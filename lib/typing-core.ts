@@ -21,6 +21,8 @@ export interface TypingInputState {
   acceptedReadings: string[];
   /** Caller-owned: true when the user is typing kana directly (flick/kana keyboard). */
   isKanaInput: boolean;
+  /** Of other words that the question fits just as well: neither right nor wrong. */
+  twinReadings?: string[];
 }
 
 export interface TypingInputEvaluation {
@@ -40,6 +42,11 @@ export interface TypingInputEvaluation {
   answer: { raw: string; rest: string } | null;
   /** As long as `reading`, and not the beginning of any accepted one — grade it wrong. */
   overrun: boolean;
+  /**
+   * What the input is of a twin: its beginning, or the whole of it. "either" is a whole one that also begins an
+   * accepted reading, チョコ on the way to チョコレート. Null for what is right, or leads there alone.
+   */
+  twin: "begun" | "whole" | "either" | null;
 }
 
 /**
@@ -106,10 +113,10 @@ export function evaluateTypingInput({
   target,
   acceptedReadings,
   isKanaInput,
+  twinReadings = [],
 }: TypingInputState): TypingInputEvaluation {
-  const isWhole = (text: string) =>
-    isReadingCompleteFor(confirmRomaji(text), acceptedReadings) ||
-    isReadingCompleteFor(text, acceptedReadings);
+  const isWhole = (text: string, readings = acceptedReadings) =>
+    isReadingCompleteFor(confirmRomaji(text), readings) || isReadingCompleteFor(text, readings);
   const isBeginning = (kana: string) =>
     acceptedReadings.some((r) => r.length > kana.length && plain(r).startsWith(plain(kana)));
   const canGoOn = (text: string) => {
@@ -140,11 +147,35 @@ export function evaluateTypingInput({
 
   const isCorrect = whole ? !canGoOn(raw) : answer !== null && !onTheWay && !flickPending;
   const waiting = whole && !isCorrect;
-  const statuses = applyFlickPendingOverride(
+
+  const settled = plain(settledKana(converted));
+  const isTwinBegun = twinReadings.some(
+    (r) =>
+      (settled !== "" && plain(r).startsWith(settled)) ||
+      (isKanaInput && hasFlickPending(converted, r)),
+  );
+  let twin: TypingInputEvaluation["twin"] = null;
+  if (!isCorrect && !waiting) {
+    // A last n may still lead to な or ん: from nan to なに, but not from on to おと.
+    const leadsOn = converted.endsWith("n")
+      ? acceptedReadings.some(
+          (r) =>
+            plain(r).startsWith(settled) && /^[なにぬねのん]/.test(plain(r).slice(settled.length)),
+        )
+      : onTheWay;
+    if (isWhole(raw, twinReadings)) twin = leadsOn || flickPending ? "either" : "whole";
+    else if (isTwinBegun && !onTheWay && !flickPending) twin = "begun";
+  }
+  const isTwin = twin === "begun" || twin === "whole";
+
+  const compared = applyFlickPendingOverride(
     compareChars(converted, reading),
     converted,
     flickPending,
   );
+  const statuses = isTwin
+    ? compared.map((status) => (status === "wrong" ? "untyped" : status))
+    : compared;
 
   // Only ASCII-free kana count — a trailing unconverted "d" in "いd" isn't progress.
   const length = [...reading].length;
@@ -153,8 +184,9 @@ export function evaluateTypingInput({
     !waiting &&
     !onTheWay &&
     !flickPending &&
+    !isTwin &&
     length > 0 &&
     countKana(converted) >= length;
 
-  return { converted, reading, statuses, flickPending, isCorrect, waiting, answer, overrun };
+  return { converted, reading, statuses, flickPending, isCorrect, waiting, answer, overrun, twin };
 }

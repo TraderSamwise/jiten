@@ -309,9 +309,8 @@ export const BOOKMARK_HIGHLIGHT_CASES: HighlightCase[] = [
       1497020 /* 敷く しく v5k */,
     ],
     mustHighlight: ["あぐらをかいた"],
-    mustNotHighlight: [],
-    knownRed: ["きこんで"],
-    note: "The word is 敷く + 込む, and きこんで is painted while the 敷 is left out of the box, because the dictionary has no 敷き込む and きこんで scores better than 敷き + こんで. Weighting a kana-spelled kanji word below one the dictionary spells that way fixes it and costs more than it saves: it splits だまっていれば, ふくれている and 申し付けられた into fragments. あぐらをかいた is the case that rules the cheap fixes out — it is the same shape and it is right.",
+    mustNotHighlight: ["きこんで"],
+    note: "The word is 敷く + 込む, and きこんで was painted while the 敷 was left out of the box, because the dictionary has no 敷き込む and きこんで scores better than 敷き + こんで. Since JTN-295 no word in kana begins inside a form, 敷き. Weighting a kana-spelled kanji word below one the dictionary spells that way fixes it and costs more than it saves: it splits だまっていれば, ふくれている and 申し付けられた into fragments. あぐらをかいた is the case that rules the cheap fixes out — it is the same shape and it is right.",
   },
   {
     id: "34",
@@ -343,9 +342,8 @@ export const BOOKMARK_HIGHLIGHT_CASES: HighlightCase[] = [
     bookmarks: [1423040 /* 着込む きこむ v5m */],
     mustHighlight: [],
     mustNotHighlight: ["きこんで"],
-    spanCounts: { きこんで: 1 },
-    knownRed: ["mustNotHighlight:きこんで"],
-    note: "Two bugs in one sentence, and only the first is about 敷き込む missing from the dictionary. 書きこんで on its own is a single token and paints nothing — but confirmation still ships a SET of surfaces rather than positions, so きこんで confirmed over by 敷きこんで is painted inside 書きこんで as well. That half is fixed: placements paint きこんで only where it was confirmed, so the count is 1 and the remaining span is the one inside 敷きこんで, which only the missing dictionary entry can take away.",
+    spanCounts: { きこんで: 0 },
+    note: "Two bugs in one sentence, and only the first is about 敷き込む missing from the dictionary. 書きこんで on its own is a single token and paints nothing — but confirmation still ships a SET of surfaces rather than positions, so きこんで confirmed over by 敷きこんで is painted inside 書きこんで as well. That half is fixed: placements paint きこんで only where it was confirmed, and the span inside 敷きこんで is gone since no word in kana begins inside a form, 敷き (JTN-295).",
   },
   {
     id: "38",

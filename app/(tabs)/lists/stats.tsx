@@ -48,6 +48,8 @@ import { useRecount } from "@/hooks/useRecount";
 import type { DictEntry } from "@/db/types";
 import type { WrappedUserDb } from "@/db/user-db";
 import { reasonOf } from "@/lib/reason-of";
+import { spellingOf } from "@/lib/word-spelling";
+import { useSidePadding } from "@/lib/use-container-width";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.round(ms / 1000);
@@ -75,6 +77,8 @@ function formatRelativeTime(iso: string, resetHour: number): string {
 }
 
 function StatsScreen() {
+  const side = useSidePadding("page");
+  const rowSide = useSidePadding("page", "px-4");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const tabRouter = useTabRouter();
   const goBack = useSafeGoBack("/lists");
@@ -236,7 +240,7 @@ function StatsScreen() {
     if (kanjiLiteral) return kanjiLiteral;
     const entry = entryMap.get(entryId);
     if (entry) {
-      return entry.kanji[0]?.text || entry.kana[0]?.text || `#${entryId}`;
+      return spellingOf(entry).text || `#${entryId}`;
     }
     return `#${entryId}`;
   }
@@ -261,7 +265,10 @@ function StatsScreen() {
 
       {/* Scope toggle */}
       {listId && (
-        <View className="flex-row mx-4 mt-3 rounded-lg border border-border overflow-hidden">
+        <View
+          className="flex-row mt-3 rounded-lg border border-border overflow-hidden"
+          style={{ marginHorizontal: rowSide }}
+        >
           <Pressable
             className={`flex-1 py-2 ${scope === "list" ? "bg-primary" : ""}`}
             onPress={() => setScope("list")}
@@ -295,7 +302,12 @@ function StatsScreen() {
         <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 20, gap: 16 }}
+          contentContainerStyle={{
+            paddingTop: 16,
+            paddingHorizontal: side,
+            paddingBottom: insets.bottom + 20,
+            gap: 16,
+          }}
         >
           {/* Today Summary — tappable to drill into today */}
           <Pressable onPress={() => setSelectedDay(todayStr)}>
@@ -310,7 +322,7 @@ function StatsScreen() {
                 </View>
                 <View className="w-1/2 mb-3">
                   <Text className="text-2xl font-bold text-foreground">
-                    {todaySummary && todaySummary.reviews > 0
+                    {todaySummary?.accuracy != null
                       ? `${Math.round(todaySummary.accuracy * 100)}%`
                       : "—"}
                   </Text>
@@ -441,7 +453,9 @@ function StatsScreen() {
               <View className="gap-2">
                 {sessions.map((s, i) => {
                   const accuracy =
-                    s.totalItems > 0 ? Math.round((s.correctCount / s.totalItems) * 100) : 0;
+                    s.totalItems > 0
+                      ? `${Math.round((s.correctCount / s.totalItems) * 100)}%`
+                      : "—";
                   return (
                     <View key={`${s.sessionId}-${i}`} className="flex-row items-center gap-3">
                       <View className="w-20">
@@ -454,7 +468,7 @@ function StatsScreen() {
                           {practiceModeLabel(s.practiceMode)}
                         </Text>
                       </View>
-                      <Text className="text-sm text-foreground flex-1 text-right">{accuracy}%</Text>
+                      <Text className="text-sm text-foreground flex-1 text-right">{accuracy}</Text>
                       <Text className="text-xs text-muted-foreground w-10 text-right">
                         {formatDuration(s.durationMs)}
                       </Text>
@@ -486,7 +500,7 @@ function StatsScreen() {
                       }}
                     >
                       <Text className="text-base text-foreground">{display}</Text>
-                      <Text className="text-xs text-red-400">
+                      <Text className="text-xs text-destructive">
                         {Math.round(l.accuracy * 100)}% ({l.totalAttempts} tries)
                       </Text>
                     </Pressable>

@@ -4,6 +4,31 @@ import { generateId } from "./helpers";
 import type { WrappedUserDb } from "./user-db";
 
 export const EPOCH = "1970-01-01T00:00:00.000Z";
+
+/** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */
+export const DATA_OWNER_KEY = "data_owner";
+/** `sync_meta` key: the record of the owner that the rows in `built_in_lists` are of. */
+export const ROWS_OF = "built_in_lists_of";
+/**
+ * `sync_meta` key for the versions of a built-in list in the cloud that what is here goes back to:
+ * first the one that was last seen there, then those that this device wrote since, any of which
+ * can have got there. Another one there is from a device that did not know of what was done here.
+ */
+export const KNOWN_VERSIONS = "built_in_known:";
+/** `sync_meta` key for a book whose letter size was chosen here, and when, until the cloud has it. */
+export const LETTER_SIZE_KEY = "letter_size:";
+/**
+ * `sync_meta` key for a book whose letter size got there, as this device learned, but which was
+ * dated here since. By its date nobody can tell whether another device chose one after that.
+ * It holds the version that got there.
+ */
+export const SIZE_UNSURE_KEY = "letter_size_unsure:";
+/** `sync_meta` key: this build has noted each size here that the cloud did not have. */
+export const SIZES_NOTED_KEY = "letter_sizes_noted";
+/** `sync_meta` key for the place and the settings of each of those versions. */
+export const VERSIONS_KEPT = "built_in_versions:";
+/** `sync_meta` key for the settings of a list that this device had at the last sync (JSON). */
+export const SETTINGS_HAD_KEY = "built_in_settings_had";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
@@ -13,6 +38,11 @@ export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
  */
 export const COMPARED_VERSION_KEY = "compared_at_version";
 export const COMPARED_AT_KEY = "compared_at";
+/**
+ * COMPARED_VERSION_KEY as noted only by builds that know `built_in_lists`. After an update, or after some
+ * time on an older build, the two differ, and then what the cloud has in that table is unknown.
+ */
+export const LISTS_VERSION_KEY = "built_in_lists_at_version";
 /** `moveCardsInCloud` has looked for cards that the cloud has under an old list id. */
 export const CARDS_MOVED_KEY = "cards_moved_in_cloud";
 

@@ -1,6 +1,7 @@
 import type * as SQLite from "expo-sqlite";
 
 import { primitivesFromRows, withoutBookNote, type PrimitiveRow } from "./kanji-search";
+import type { Frames } from "./course";
 import type { KanjiPrimitive, StrokePath } from "@/db/types";
 import type { AssemblePiece } from "@/lib/rtk-assemble";
 import {
@@ -12,60 +13,36 @@ import {
 } from "@/lib/rtk-course";
 
 /**
- * The course's reads from the dictionary. Every one filters on
- * `heisig_lesson IS NOT NULL`: 800 of the 3,000 keyworded frames are volume 3
- * and have no lesson, so they are not on the path.
+ * The frames of the 56 lessons, in Heisig order. 800 of the 3,000 keyworded kanji are
+ * volume 3 and have no lesson, so they are not on the path.
  */
-
-/** The 56 unit shapes, counted rather than materialised — the path needs no frames. */
-export async function loadUnitShapes(dictDb: SQLite.SQLiteDatabase): Promise<UnitShape[]> {
-  const rows = await dictDb.getAllAsync<{
-    unit: number;
-    frames: number;
-    first_frame: number;
-    last_frame: number;
-  }>(
-    // MIN/MAX ride along on the covering index the GROUP BY already walks, and
-    // they are what lets a node say which frames it asks about.
-    `SELECT heisig_lesson AS unit, COUNT(DISTINCT heisig_index) AS frames,
-            MIN(heisig_index) AS first_frame, MAX(heisig_index) AS last_frame
-       FROM kanji_characters
-      WHERE heisig_lesson IS NOT NULL AND heisig_index IS NOT NULL
-      GROUP BY heisig_lesson
-      ORDER BY heisig_lesson`,
-  );
-  return rows.map(({ unit, frames, first_frame, last_frame }) => ({
-    unit,
-    frames,
-    firstFrame: first_frame,
-    lastFrame: last_frame,
-    nodeCount: nodesInUnit(frames),
-  }));
+function pathFrames(frames: Frames): CourseFrame[] {
+  const path: CourseFrame[] = [];
+  for (const [literal, { index, keyword, lesson }] of frames)
+    if (lesson !== null) path.push({ literal, index, keyword: keyword ?? "", lesson });
+  return path;
 }
 
-export async function loadUnitFrames(
-  dictDb: SQLite.SQLiteDatabase,
-  unit: number,
-): Promise<CourseFrame[]> {
-  const rows = await dictDb.getAllAsync<{
-    literal: string;
-    heisig_index: number;
-    heisig_keyword: string | null;
-    heisig_lesson: number;
-  }>(
-    `SELECT literal, heisig_index, heisig_keyword, heisig_lesson
-       FROM kanji_characters
-      WHERE heisig_lesson = ? AND heisig_index IS NOT NULL
-      ORDER BY heisig_index`,
-    [unit],
-  );
-  return rows.map((row) => ({
-    literal: row.literal,
-    index: row.heisig_index,
-    keyword: row.heisig_keyword ?? "",
-    lesson: row.heisig_lesson,
-  }));
+/** The 56 unit shapes, and which frames each asks about. */
+export function unitShapes(frames: Frames): UnitShape[] {
+  const units = new Map<number, CourseFrame[]>();
+  for (const frame of pathFrames(frames)) {
+    const unit = frame.lesson!;
+    units.set(unit, [...(units.get(unit) ?? []), frame]);
+  }
+  return [...units]
+    .sort(([a], [b]) => a - b)
+    .map(([unit, own]) => ({
+      unit,
+      frames: own.length,
+      firstFrame: own[0].index,
+      lastFrame: own[own.length - 1].index,
+      nodeCount: nodesInUnit(own.length),
+    }));
 }
+
+export const unitFrames = (frames: Frames, unit: number): CourseFrame[] =>
+  pathFrames(frames).filter(({ lesson }) => lesson === unit);
 
 /**
  * Every component the decomposition can identify, as assemble-drill decoys.
@@ -74,8 +51,8 @@ export async function loadUnitFrames(
  * with a keyword but neither a glyph nor an id is unusable as a tile and is
  * left out; `canAssemble` refuses the frames that contain one.
  */
-export async function loadDecoyPieces(strokesDb: SQLite.SQLiteDatabase): Promise<AssemblePiece[]> {
-  const rows = await strokesDb.getAllAsync<{
+export async function loadDecoyPieces(courseDb: SQLite.SQLiteDatabase): Promise<AssemblePiece[]> {
+  const rows = await courseDb.getAllAsync<{
     target: string;
     glyph: string | null;
     keyword: string | null;
@@ -108,52 +85,9 @@ export async function loadDecoyPieces(strokesDb: SQLite.SQLiteDatabase): Promise
   }));
 }
 
-/**
- * Path frames that look like this one, most alike first — the distractors for a
- * choice drill. Restricted to path frames because a distractor needs a keyword
- * to show; `idx_ks_literal_rank` covers the lookup.
- *
- * The runner asks for all five frames at once now (`loadSimilarForFrames`).
- * This stays as the one-frame reference the batched version is tested against,
- * so a difference between them shows up as a failure rather than a surprise.
- */
-export async function loadSimilarPathFrames(
-  dictDb: SQLite.SQLiteDatabase,
-  literal: string,
-  limit = 20,
-): Promise<CourseFrame[]> {
-  const rows = await dictDb.getAllAsync<{
-    literal: string;
-    heisig_index: number;
-    heisig_keyword: string | null;
-    heisig_lesson: number;
-  }>(
-    `SELECT k.literal, k.heisig_index, k.heisig_keyword, k.heisig_lesson
-       FROM kanji_similarity s
-       JOIN kanji_characters k ON k.literal = s.similar
-      WHERE s.literal = ?
-        AND k.heisig_lesson IS NOT NULL
-        AND k.heisig_index IS NOT NULL
-      ORDER BY s.rank
-      LIMIT ?`,
-    [literal, limit],
-  );
-  return rows.map((row) => ({
-    literal: row.literal,
-    index: row.heisig_index,
-    keyword: row.heisig_keyword ?? "",
-    lesson: row.heisig_lesson,
-  }));
-}
-
 /** The five frames of one node, in Heisig order. Empty when the node is past the unit. */
-export async function loadNodeFrames(
-  dictDb: SQLite.SQLiteDatabase,
-  ref: NodeRef,
-): Promise<CourseFrame[]> {
-  const frames = await loadUnitFrames(dictDb, ref.unit);
-  return splitUnitIntoNodes(frames)[ref.node] ?? [];
-}
+export const nodeFrames = (frames: Frames, ref: NodeRef): CourseFrame[] =>
+  splitUnitIntoNodes(unitFrames(frames, ref.unit))[ref.node] ?? [];
 
 /**
  * Everything the runner needs about a node's five frames, in one query each
@@ -171,11 +105,11 @@ function placeholders(count: number): string {
 
 /** The decomposition of each frame, keyed by literal. */
 export async function loadPrimitivesForFrames(
-  strokesDb: SQLite.SQLiteDatabase,
+  courseDb: SQLite.SQLiteDatabase,
   literals: readonly string[],
 ): Promise<Map<string, KanjiPrimitive[]>> {
   if (literals.length === 0) return new Map();
-  const rows = await strokesDb.getAllAsync<PrimitiveRow & { literal: string }>(
+  const rows = await courseDb.getAllAsync<PrimitiveRow & { literal: string }>(
     `SELECT kp.literal, kp.position, kp.glyph, kp.primitive_id, kp.keyword, kp.is_primitive,
             p.display_glyph
        FROM kanji_primitives kp
@@ -212,41 +146,30 @@ export async function loadStrokesForFrames(
   return byLiteral;
 }
 
-/** Each frame's lookalikes, most alike first, keyed by literal. */
+/**
+ * Each frame's lookalikes, most alike first, keyed by literal: the distractors of a choice
+ * drill. Only path frames, because a distractor needs a keyword to show.
+ */
 export async function loadSimilarForFrames(
   dictDb: SQLite.SQLiteDatabase,
+  frames: Frames,
   literals: readonly string[],
   perFrame = 20,
 ): Promise<Map<string, CourseFrame[]>> {
   const byLiteral = new Map<string, CourseFrame[]>(literals.map((l) => [l, []]));
   if (literals.length === 0) return byLiteral;
-  const rows = await dictDb.getAllAsync<{
-    source: string;
-    literal: string;
-    heisig_index: number;
-    heisig_keyword: string | null;
-    heisig_lesson: number;
-  }>(
-    `SELECT s.literal AS source, k.literal, k.heisig_index, k.heisig_keyword, k.heisig_lesson
-       FROM kanji_similarity s
-       JOIN kanji_characters k ON k.literal = s.similar
-      WHERE s.literal IN (${placeholders(literals.length)})
-        AND k.heisig_lesson IS NOT NULL
-        AND k.heisig_index IS NOT NULL
-      ORDER BY s.literal, s.rank`,
+  const rows = await dictDb.getAllAsync<{ source: string; similar: string }>(
+    `SELECT literal AS source, similar FROM kanji_similarity
+      WHERE literal IN (${placeholders(literals.length)})
+      ORDER BY literal, rank`,
     [...literals],
   );
-  for (const row of rows) {
-    const list = byLiteral.get(row.source);
-    // The per-frame cap is applied here rather than in SQL: one LIMIT over a
-    // five-frame result would cut the last frames off entirely.
-    if (!list || list.length >= perFrame) continue;
-    list.push({
-      literal: row.literal,
-      index: row.heisig_index,
-      keyword: row.heisig_keyword ?? "",
-      lesson: row.heisig_lesson,
-    });
+  for (const { source, similar } of rows) {
+    const list = byLiteral.get(source);
+    const frame = frames.get(similar);
+    if (!list || list.length >= perFrame || !frame || frame.lesson === null) continue;
+    const { index, keyword, lesson } = frame;
+    list.push({ literal: similar, index, keyword: keyword ?? "", lesson });
   }
   return byLiteral;
 }

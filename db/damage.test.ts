@@ -8,7 +8,9 @@ import { Origin, type BrowserWindow } from "@/test/browser-windows";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
-import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { importBackup } from "@/lib/data-backup";
+import { fileOfText, openBackup } from "@/lib/backup-reader";
+import { attemptBackup } from "@/test/backup";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { nextSequentialCards } from "@/lib/study-place";
 import { mergeWordsAddedTwice } from "./added-twice";
@@ -280,6 +282,7 @@ describe("a database damaged by an earlier build", () => {
     await onWorker(opfs, async (worker) => {
       // The starter book is one that the index has lost, so that SQLite cannot rename it yet.
       await worker.execAsync(`
+        REINDEX idx_books_library;
         UPDATE books SET is_default = 1 WHERE rowid IN (SELECT rowid FROM books NOT INDEXED
           WHERE id NOT IN (SELECT id FROM books INDEXED BY sqlite_autoindex_books_1 ORDER BY id));
         DELETE FROM sync_meta WHERE key = 'remote_schema_version';
@@ -327,7 +330,7 @@ describe("a database damaged by an earlier build", () => {
         if (isDamaged)
           await loseWords(worker, ["two-3", "one-7"], {
             ...KEY_INDEX,
-            idx_list_entries_list: "list_id",
+            idx_list_entries_list_position: "list_id, position",
           });
         // An edit of a word: if the index has lost it, the table has it twice after this.
         await worker.execAsync(
@@ -552,10 +555,18 @@ describe("the recovery screen", () => {
       const page = await openApp(opfs, false);
       expect(page.text).toContain("Some of the data in this browser is damaged");
       const file = await backUp(page);
-      const saved = JSON.parse(file).tables.srs_cards.map((card: { id: string }) => card.id);
+      const { tables } = await openBackup(fileOfText(file));
+      const saved = tables.srs_cards.map((card: { id: string }) => card.id);
       const old = new Set(saved.filter((id: string) => id.startsWith("card-")));
       expect(old.size).toBeGreaterThan(CARDS / 2);
 
+      page.answer = false;
+      page.press("Reset Database");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(page.questions).toEqual([expect.stringMatching(/^Reset Database\?\s+Everything/)]);
+      expect(page.reloads).toBe(0);
+
+      page.answer = true;
       page.press("Reset Database");
       await vi.waitFor(() => expect(page.reloads).toBe(1));
       page.crash();
@@ -619,7 +630,7 @@ describe("the recovery screen", () => {
       opfs.onChange = () => {
         if (++changes !== at) return;
         wasOpening = page.userDb === null;
-        page.reportUnhandled("no such table: lists");
+        page.reportUserDbError("no such table: lists");
       };
       await vi.waitFor(() => page.press("Reset Database"), 10_000);
       await vi.waitFor(() => expect(page.reloads).toBe(1));
@@ -887,7 +898,6 @@ describe("the merge of words added twice, in a damaged database that was dismiss
 
     it.each([
       "sqlite_autoindex_list_entries_1",
-      "idx_list_entries_list",
       "idx_list_entries_list_position",
       "idx_list_entries_kanji",
       "idx_list_entries_updated",

@@ -78,7 +78,8 @@ const FORWARD_BOOK = pad("杏子は帰った。", SLICE) + pad("杏子は泣い�
 
 /** Opened at the end, so the start of the book is the slice loaded backwards. */
 const BACK_OFFSET = BACK_WINDOW + 200;
-const BACK_BOOK = pad("杏子は泣いた。丸木は笑った。", BACK_OFFSET) + pad("杏子は帰った。", 60);
+const BACK_BOOK =
+  pad("杏子は泣いた。丸木は笑った。", 100) + pad("", BACK_OFFSET - 100) + pad("杏子は帰った。", 60);
 
 function wrap(db: Database.Database): ReaderSqlDb {
   return {
@@ -141,9 +142,7 @@ type HeldSlice = { sliceId: number; loadedEndChar: number };
 
 /** The slice baked into a document, read back the way the document reads it. */
 function bootSlice(html: string): HeldSlice {
-  const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
-  const field = (name: string) => Number(new RegExp(`\\b${name}:(\\d+)`).exec(config)![1]);
-  return { sliceId: field("sliceId"), loadedEndChar: field("loadedEndChar") };
+  return JSON.parse(/id="reader-config">(.*?)<\/script>/.exec(html)![1]);
 }
 
 /** The columns the reader queries, and no rows: every reading here is a name. */
@@ -165,7 +164,8 @@ function memoryExtendedDb(kyouko: string, maruki: string): Database.Database {
   const db = new Database(":memory:");
   db.exec(`
     CREATE TABLE names (
-      kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT, name_freq INTEGER
+      id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT,
+      name_freq INTEGER
     );
     CREATE TABLE counter_readings (
       counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
@@ -913,7 +913,6 @@ describe.each([
       });
     });
 
-    /** Nothing can be rendered again for it, so what was sent has to be sent again. */
     test("a book with its own ruby is repainted, and heard, once its document is ready", async () => {
       const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>", 0, {
         ready: false,
@@ -926,7 +925,7 @@ describe.each([
       expect(reader.repaints()).toHaveLength(1);
       await reader.send({ type: "ready" });
       expect(reader.repaints()).toHaveLength(2);
-      expect(reader.heldSlice().sliceId).toBe(reader.repaints()[0].sliceId);
+      expect(reader.heldSlice().sliceId).toBe(reader.repaints()[1].sliceId);
       await reader.send({ type: "scroll", charOffset: 4 });
       expect(await reader.close()).toBe(4);
     });

@@ -1,7 +1,10 @@
 import { answersOf, cardsIn, EVERY_LIST, isWordIn, singleList } from "./list-scope";
+import { readOrderProgress } from "./study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import {
+  aroundDay,
   dayNumber,
   getDayShift,
   getDayStartISO,
@@ -10,19 +13,42 @@ import {
   sqlAnswerDay,
   sqlDayExpr,
 } from "./day-boundary";
+import {
+  ANSWER_LIMIT_MS,
+  ANSWER_MS,
+  type DayElsewhere,
+  getDaysElsewhere,
+  getStreakDaysElsewhere,
+  IS_HELPED,
+  isReplaced,
+  sumOfDays,
+} from "./session-days";
 import { measureStreakWithOld, type StreakInfo } from "./streak";
 
 export type { StreakInfo };
 
+export { ANSWER_LIMIT_MS };
 /**
- * One answer counts as this much practice at most: nobody was studying while a
- * card lay turned over for hours. See "Practice statistics" in docs/ARCHITECTURE.md.
+ * Of a session, whose stored duration says how long its screen was open. `answers` are those on this
+ * device. Without them nothing tells how many there were if all were after help.
  */
-export const ANSWER_LIMIT_MS = 60_000;
-// Earlier builds stored a time below zero if the clock was set back meanwhile.
-const ANSWER_MS = `CASE WHEN response_ms >= 0 THEN MIN(response_ms, ${ANSWER_LIMIT_MS}) END`;
-/** Of a session, whose stored duration says how long its screen was open. */
-const SESSION_MS = `MAX(0, MIN(duration_ms, total_items * ${ANSWER_LIMIT_MS}))`;
+function timeOf({ durationMs, totalItems }: SessionSummary, answers = 0): number {
+  const given = Math.max(totalItems, answers);
+  return Math.max(0, given > 0 ? Math.min(durationMs, given * ANSWER_LIMIT_MS) : durationMs);
+}
+
+/** Of the answers that say what the learner knows. Null without any. */
+export function accuracyOf({
+  answers,
+  helped,
+  correct,
+}: {
+  answers: number;
+  helped: number;
+  correct: number;
+}): number | null {
+  return answers > helped ? correct / (answers - helped) : null;
+}
 
 /** An answer's event is stored right after its review, and no card returns sooner than in a minute. */
 const EVENT_FOLLOWS_WITHIN = "+30 seconds";
@@ -47,10 +73,11 @@ export function answersWith(
     words ? `AND (${table}.entry_id, COALESCE(${table}.kanji_literal, '')) IN (${words.sql})` : "";
   // The "+" keeps SQLite off the other indexes: by the time there are only a few to look at.
   const sql = `
-    SELECT entry_id, kanji_literal, correct, reviewed_at FROM practice_events
+    SELECT entry_id, kanji_literal, correct, ${IS_HELPED} AS helped, reviewed_at
+    FROM practice_events
     WHERE ${where.join(" AND ")} ${among("practice_events")}
     UNION ALL
-    SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), review.reviewed_at
+    SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), 0, review.reviewed_at
     FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
     WHERE card.deleted_at IS NULL AND ${where.map((is) => `card.${is}`).join(" AND ")}
       ${among("card")}
@@ -73,20 +100,53 @@ export interface LeechCard {
   accuracy: number;
 }
 
+/**
+ * The few words of a list that were wrong often enough to be leeches, as JSON. An answer counts
+ * here as a review and as an event, so some are among them that are none, but none is missing.
+ */
+async function findMaybeLeeches(
+  userDb: WrappedUserDb,
+  listId: string,
+  minAttempts: number,
+  maxAccuracy: number,
+): Promise<string> {
+  const { clause, args } = answersOf(listId);
+  const rows = await userDb.getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
+    `SELECT entry_id, kanji_literal FROM (
+       SELECT entry_id, kanji_literal, COUNT(*) AS given, SUM(correct = 0) AS wrong
+       FROM practice_events WHERE ${clause} AND NOT ${IS_HELPED} GROUP BY 1, 2
+       UNION ALL
+       SELECT card.entry_id, card.kanji_literal, 0, SUM(review.rating <= 1)
+       FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
+       WHERE card.deleted_at IS NULL AND card.${clause} GROUP BY card.id)
+     GROUP BY entry_id, kanji_literal HAVING SUM(wrong) >= ? * MAX(?, SUM(given))`,
+    [...args, ...args, 1 - maxAccuracy, minAttempts],
+  );
+  return JSON.stringify(rows.map((word) => [word.entry_id, word.kanji_literal ?? ""]));
+}
+
 export async function getLeechCards(
   userDb: WrappedUserDb,
   listId: string,
   minAttempts: number = 10,
   maxAccuracy: number = 0.5,
 ): Promise<LeechCard[]> {
-  const answers = answersWith({ list_id: listId });
+  const words = await findMaybeLeeches(userDb, listId, minAttempts, maxAccuracy);
+  // To find out which answers are there twice takes long, so only for these.
+  const answers = answersWith(
+    { list_id: listId },
+    {
+      sql: "SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)",
+      args: [words],
+    },
+  );
   return userDb.getAllAsync<LeechCard>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             COUNT(*) as totalAttempts,
             SUM(correct) as correctCount,
             CAST(SUM(correct) AS REAL) / COUNT(*) as accuracy
      FROM (${answers.sql})
-     WHERE ${isWordIn()}
+     WHERE ${isWordIn()} AND NOT helped
      GROUP BY entry_id, kanji_literal
      HAVING totalAttempts >= ? AND accuracy < ?
      ORDER BY accuracy ASC`,
@@ -122,8 +182,8 @@ export async function getEntryPracticeStats(
     lastPracticed: string | null;
   }>(
     `SELECT COUNT(*) as total,
-            SUM(correct) as correct,
-            CASE WHEN COUNT(*) > 0 THEN CAST(SUM(correct) AS REAL) / COUNT(*) ELSE 0 END as accuracy,
+            SUM(correct AND NOT helped) as correct,
+            COALESCE(CAST(SUM(correct AND NOT helped) AS REAL) / NULLIF(SUM(NOT helped), 0), 0) as accuracy,
             MAX(reviewed_at) as lastPracticed
      FROM (${answers.sql})`,
     [...answers.args],
@@ -136,7 +196,10 @@ export async function getEntryPracticeStats(
 export interface DailyActivity {
   day: string;
   reviews: number;
+  /** Without help. */
   correct: number;
+  /** Right after help. */
+  helped: number;
   timeMs: number;
 }
 
@@ -148,14 +211,34 @@ export async function getDailyActivity(
 ): Promise<DailyActivity[]> {
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   const answers = answersOf(listId);
-  return userDb.getAllAsync<DailyActivity>(
-    `SELECT ${dayExpr} as day, COUNT(*) as reviews, SUM(correct) as correct,
+  const here = await userDb.getAllAsync<DailyActivity>(
+    `SELECT ${dayExpr} as day, COUNT(*) as reviews,
+            SUM(correct AND NOT ${IS_HELPED}) as correct, SUM(${IS_HELPED}) as helped,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
      WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') AND ${answers.clause}
      GROUP BY day ORDER BY day`,
     [days, ...answers.args],
   );
+  const since = shiftDay(getLogicalToday(resetHour), -days);
+  const elsewhere = await getDaysElsewhere(userDb, listId, resetHour, since);
+  return addUp([...here, ...elsewhere.filter(({ answers }) => answers > 0).map(asActivity)]);
+}
+
+const asActivity = ({ day, answers, correct, helped, timeMs }: DayElsewhere): DailyActivity => ({
+  ...{ day, reviews: answers, correct, helped, timeMs },
+});
+
+/** One for each day, in their order. */
+function addUp(parts: DailyActivity[]): DailyActivity[] {
+  const byDay = new Map<string, DailyActivity>();
+  for (const part of parts) {
+    const sum = byDay.get(part.day);
+    if (!sum) byDay.set(part.day, { ...part });
+    else
+      for (const key of ["reviews", "correct", "helped", "timeMs"] as const) sum[key] += part[key];
+  }
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
 // ─── Recent Sessions ───
@@ -177,13 +260,44 @@ export async function getRecentSessions(
   _resetHour: number = 0,
 ): Promise<SessionSummary[]> {
   const answers = answersOf(listId);
-  return userDb.getAllAsync<SessionSummary>(
+  const sessions = await userDb.getAllAsync<SessionSummary & { days: string | null }>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-            started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
-            correct_count as correctCount
-     FROM practice_sessions WHERE ${answers.clause} ORDER BY started_at DESC LIMIT ?`,
+            started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
+            correct_count as correctCount, days
+     FROM practice_sessions WHERE ${answers.clause} AND NOT ${isReplaced()}
+     ORDER BY started_at DESC LIMIT ?`,
     [...answers.args, limit],
   );
+  if (sessions.length === 0) return sessions;
+
+  // Until January 2027 a summary counted answers after help as if they had been wrong.
+  const rows = await userDb.getAllAsync<Omit<DailyActivity, "day"> & { sessionId: string }>(
+    `SELECT session_id as sessionId, COUNT(*) as reviews,
+            SUM(correct AND NOT ${IS_HELPED}) as correct, SUM(${IS_HELPED}) as helped
+     FROM practice_events WHERE session_id IN (SELECT value FROM json_each(?))
+     GROUP BY session_id`,
+    [JSON.stringify(sessions.map((s) => s.sessionId))],
+  );
+  const answersIn = new Map(rows.map((row) => [row.sessionId, row]));
+  const none = { reviews: 0, correct: 0, helped: 0 };
+  return sessions.map(({ days, ...session }) => {
+    const { reviews, correct, helped } = answersIn.get(session.sessionId) ?? none;
+    // One that went on after its summary has another, whose own numbers are only of the rest.
+    const all = sumOfDays(days);
+    if (all) {
+      const counted = {
+        ...session,
+        totalItems: all.answers - all.helped,
+        correctCount: all.correct,
+      };
+      return { ...counted, durationMs: timeOf(counted, all.answers) };
+    }
+    return {
+      ...session,
+      ...(helped > 0 && { totalItems: reviews - helped, correctCount: correct }),
+      durationMs: timeOf(session, reviews),
+    };
+  });
 }
 
 // ─── Top Confusion Pairs ───
@@ -252,26 +366,17 @@ export async function getCardStateDistribution(
   listId: string,
   flashcardMode: FlashcardMode = "srs",
 ): Promise<CardDistribution> {
+  if (flashcardMode === "add_order") {
+    // Both of one look: a word can be added between two.
+    const { total, left } = await readOrderProgress(getUserDrizzle(userDb), listId);
+    return { newCount: left, learning: 0, review: total - left, relearning: 0, total };
+  }
+
   const totalEntries = await userDb.getFirstAsync<{ cnt: number }>(
     `SELECT COUNT(*) as cnt FROM list_entries WHERE list_id = ? AND deleted_at IS NULL`,
     [listId],
   );
   const total = totalEntries?.cnt ?? 0;
-
-  if (flashcardMode === "add_order") {
-    const listRow = await userDb.getFirstAsync<{ studyPosition: number }>(
-      `SELECT study_position as studyPosition FROM lists WHERE id = ? AND deleted_at IS NULL`,
-      [listId],
-    );
-    const learned = Math.min(Math.max(listRow?.studyPosition ?? 0, 0), total);
-    return {
-      newCount: Math.max(0, total - learned),
-      learning: 0,
-      review: learned,
-      relearning: 0,
-      total,
-    };
-  }
 
   const inList = cardsIn(singleList(listId));
   if (flashcardMode === "simple_srs") {
@@ -315,7 +420,8 @@ export async function getCardStateDistribution(
 export interface TodaySummary {
   reviews: number;
   correct: number;
-  accuracy: number;
+  /** Null without an answer that says what the learner knows. */
+  accuracy: number | null;
   timeMs: number;
   sessions: number;
 }
@@ -328,36 +434,80 @@ export async function getTodaySummary(
   const answers = answersOf(listId);
   const today = getLogicalToday(resetHour);
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
-  // Summaries have no clock: they are in the cloud, and only their number is asked for here.
+  // By the device's clock, as only the number of sessions is asked for.
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
-  const params = [today, ...answers.args];
+  const params = [...aroundDay("reviewed_at", today).args, today, ...answers.args];
 
-  const events = await userDb.getFirstAsync<{ reviews: number; correct: number; timeMs: number }>(
-    `SELECT COUNT(*) as reviews, COALESCE(SUM(correct), 0) as correct,
+  const events = await userDb.getFirstAsync<Omit<DailyActivity, "day">>(
+    `SELECT COUNT(*) as reviews, COALESCE(SUM(correct AND NOT ${IS_HELPED}), 0) as correct,
+            COALESCE(SUM(${IS_HELPED}), 0) as helped,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
-     WHERE ${dayExpr} = ? AND ${answers.clause}`,
+     WHERE ${aroundDay("reviewed_at", today).clause} AND ${dayExpr} = ? AND ${answers.clause}`,
     params,
   );
 
   const sess = await userDb.getFirstAsync<{ sessions: number }>(
     `SELECT COUNT(*) as sessions FROM practice_sessions
-     WHERE ${dayExprStarted} = ? AND ${answers.clause}`,
+     WHERE ${aroundDay("started_at", today).clause} AND ${dayExprStarted} = ?
+       AND ${answers.clause} AND NOT ${isReplaced()}`,
     params,
   );
 
-  const reviews = events?.reviews ?? 0;
-  const correct = events?.correct ?? 0;
+  const here = { day: today, ...{ reviews: 0, correct: 0, helped: 0, timeMs: 0 }, ...events };
+  const elsewhere = await getDaysElsewhere(userDb, listId, resetHour, today, today);
+  const [{ reviews, correct, helped, timeMs }] = addUp([here, ...elsewhere.map(asActivity)]);
   return {
-    reviews,
-    correct,
-    accuracy: reviews > 0 ? correct / reviews : 0,
-    timeMs: events?.timeMs ?? 0,
+    ...{ reviews, correct, timeMs },
+    accuracy: accuracyOf({ answers: reviews, helped, correct }),
     sessions: sess?.sessions ?? 0,
   };
 }
 
 // ─── Streak ───
+
+/** The first and the last answer of a logical day, by one clock. */
+interface StudyDay {
+  shift: number | null;
+  first: string;
+  last: string;
+}
+
+/** Every clock that answers were given by, from one to the next, and last NULL for those without. */
+const CLOCKS = `clocks(shift) AS (
+       SELECT MIN(day_shift) FROM practice_events
+       UNION ALL
+       SELECT (SELECT MIN(day_shift) FROM practice_events WHERE day_shift > shift)
+       FROM clocks WHERE shift IS NOT NULL)`;
+
+/**
+ * The days with an answer in any list, before a time. For each clock that the learner had, it goes
+ * from the first answer of a day to the first after that day, which `idx_practice_events_clock`
+ * finds at once. So it takes as long as there are days, and not as long as there are answers.
+ */
+function readStudyDays(userDb: WrappedUserDb, before: string, resetHour: number) {
+  const midnight = "'%Y-%m-%dT%H:%M:%fZ'";
+  // At least the next time there can be. A date that cannot be read has no end, and where clocks
+  // go forward at the reset hour, SQLite gives one that is an hour too early.
+  const endOfDay = `MAX(first || ' ', COALESCE(CASE WHEN shift IS NULL
+      THEN strftime(${midnight}, ${sqlDayExpr("first", resetHour)}, '+1 day', '+${resetHour} hours', 'utc')
+      ELSE strftime(${midnight}, DATE(first, shift || ' minutes'), '+1 day', -shift || ' minutes')
+    END, ''))`;
+  const answersFrom = "FROM practice_events WHERE day_shift IS shift AND reviewed_at >=";
+  return userDb.getAllAsync<StudyDay>(
+    `WITH RECURSIVE ${CLOCKS},
+     days(shift, first) AS (
+       SELECT shift, (SELECT MIN(reviewed_at) ${answersFrom} '') FROM clocks
+       UNION ALL
+       SELECT shift, (SELECT MIN(reviewed_at) ${answersFrom} ${endOfDay})
+       FROM days WHERE first < ?)
+     SELECT shift, first,
+       (SELECT reviewed_at ${answersFrom} first AND reviewed_at < MIN(?, ${endOfDay})
+          AND JULIANDAY(reviewed_at) IS NOT NULL ORDER BY reviewed_at DESC LIMIT 1) AS last
+     FROM days WHERE first < ? AND JULIANDAY(first) IS NOT NULL`,
+    [before, before, before],
+  );
+}
 
 export async function getCurrentStreak(
   userDb: WrappedUserDb,
@@ -368,18 +518,22 @@ export async function getCurrentStreak(
   const answers = listId ? answersOf(listId) : EVERY_LIST;
   // A clock that was ahead dated some after today: they count once their day is there.
   const tomorrow = getDayStartISO(shiftDay(getLogicalToday(resetHour), 1), resetHour);
-  const days = await userDb.getAllAsync<{ shift: number | null; first: string; last: string }>(
-    `SELECT day_shift as shift, MIN(reviewed_at) as first, MAX(reviewed_at) as last
-     FROM practice_events WHERE reviewed_at < ? AND ${answers.clause}
-     GROUP BY day_shift, ${sqlAnswerDay("reviewed_at", resetHour)}
-     HAVING JULIANDAY(MIN(reviewed_at)) IS NOT NULL`,
-    [tomorrow, ...answers.args],
-  );
+  const here = await (listId
+    ? userDb.getAllAsync<StudyDay>(
+        `SELECT day_shift as shift, MIN(reviewed_at) as first, MAX(reviewed_at) as last
+         FROM practice_events WHERE reviewed_at < ? AND ${answers.clause}
+         GROUP BY day_shift, ${sqlAnswerDay("reviewed_at", resetHour)}
+         HAVING JULIANDAY(MIN(reviewed_at)) IS NOT NULL`,
+        [tomorrow, ...answers.args],
+      )
+    : readStudyDays(userDb, tomorrow, resetHour));
+  const elsewhere = await getStreakDaysElsewhere(userDb, listId, tomorrow);
+  const days = [...here, ...elsewhere];
 
   // Of every list: a clock that the learner had is one for all their answers.
   const clocks = days.some(({ shift }) => shift == null)
     ? await userDb.getAllAsync<{ shift: number }>(
-        "SELECT DISTINCT day_shift as shift FROM practice_events WHERE day_shift IS NOT NULL",
+        `WITH RECURSIVE ${CLOCKS} SELECT shift FROM clocks WHERE shift IS NOT NULL`,
       )
     : [];
   const clockHere = (time: number) => getDayShift(new Date(time), resetHour);
@@ -390,7 +544,7 @@ export async function getCurrentStreak(
     ),
     { time: now, shift: clockHere(now) },
     clockHere,
-    clocks.map(({ shift }) => shift),
+    [...new Set([...clocks, ...elsewhere].flatMap(({ shift }) => shift ?? []))],
   );
 }
 
@@ -417,7 +571,7 @@ export async function getDayReviewEvents(
 ): Promise<DayReviewEvent[]> {
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   const answers = answersOf(listId);
-  const params = [day, ...answers.args];
+  const near = aroundDay("reviewed_at", day);
   return userDb.getAllAsync<DayReviewEvent>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             session_id as sessionId, practice_mode as practiceMode,
@@ -425,9 +579,9 @@ export async function getDayReviewEvents(
             ${ANSWER_MS} as responseMs, typed_answer as typedAnswer,
             reviewed_at as reviewedAt, day_shift as dayShift
      FROM practice_events
-     WHERE ${dayExpr} = ? AND ${answers.clause}
+     WHERE ${near.clause} AND ${dayExpr} = ? AND ${answers.clause}
      ORDER BY reviewed_at ASC`,
-    params,
+    [...near.args, day, ...answers.args],
   );
 }
 
@@ -450,8 +604,13 @@ export interface DaySessionDetail {
   startedAt: string | null;
   durationMs: number | null;
   totalItems: number;
+  /** Without help. */
   correctCount: number;
+  /** Right after help. */
+  helpedCount: number;
   entries: DayEntryResult[];
+  /** Studied on another device, where its words are. */
+  isElsewhere?: boolean;
 }
 
 export async function getDaySessionsWithEvents(
@@ -460,8 +619,11 @@ export async function getDaySessionsWithEvents(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<DaySessionDetail[]> {
-  const events = await getDayReviewEvents(userDb, day, listId, resetHour);
-  if (events.length === 0) return [];
+  const [events, elsewhere] = [
+    await getDayReviewEvents(userDb, day, listId, resetHour),
+    await getDaysElsewhere(userDb, listId, resetHour, day, day),
+  ];
+  if (events.length + elsewhere.length === 0) return [];
 
   // Not by day: a session begun before the reset hour has answers on two of them.
   const answers = answersOf(listId);
@@ -472,7 +634,7 @@ export async function getDaySessionsWithEvents(
   ];
   const sessionRows = await userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-            started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
+            started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
             correct_count as correctCount
      FROM practice_sessions WHERE ${ofThese} ORDER BY started_at ASC`,
     args,
@@ -493,7 +655,13 @@ export async function getDaySessionsWithEvents(
     eventsBySession.get(key)!.push(ev);
   }
 
-  const results: DaySessionDetail[] = [];
+  const results: DaySessionDetail[] = elsewhere
+    .filter(({ answers }) => answers > 0)
+    .map(({ first, answers: totalItems, correct, helped, timeMs, ...session }) => ({
+      ...{ sessionId: session.sessionId, practiceMode: session.practiceMode, totalItems },
+      ...{ startedAt: new Date(first).toISOString(), durationMs: timeMs },
+      ...{ correctCount: correct, helpedCount: helped, entries: [], isElsewhere: true },
+    }));
 
   for (const [sessKey, sessEvents] of eventsBySession) {
     const sessInfo = sessKey !== "__ungrouped__" ? sessionMap.get(sessKey) : undefined;
@@ -534,8 +702,9 @@ export async function getDaySessionsWithEvents(
       });
     }
 
-    const totalCorrect = sessEvents.filter((e) => e.correct).length;
-    // Its summary has no clock, so it goes by that of its answers.
+    const right = sessEvents.filter((e) => e.correct);
+    const helpedCount = right.filter((e) => e.assisted).length;
+    // It goes by the clock of its answers.
     const [first] = sessEvents;
     const dayOf = (at: string) =>
       dayNumber(Date.parse(at), first.dayShift ?? getDayShift(new Date(at), resetHour));
@@ -547,9 +716,10 @@ export async function getDaySessionsWithEvents(
       sessionId: sessKey === "__ungrouped__" ? null : sessKey,
       practiceMode: sessInfo?.practiceMode ?? sessEvents[0]?.practiceMode ?? "flashcard",
       startedAt: isBegunHere ? sessInfo.startedAt : sessEvents[0].reviewedAt,
-      durationMs: sessInfo ? Math.round(sessInfo.durationMs * share) : null,
+      durationMs: sessInfo ? Math.round(timeOf(sessInfo, answersIn.get(sessKey)) * share) : null,
       totalItems: sessEvents.length,
-      correctCount: totalCorrect,
+      correctCount: right.length - helpedCount,
+      helpedCount,
       entries,
     });
   }
@@ -585,16 +755,16 @@ export async function getConfusionEventsForDay(
 ): Promise<ConfusionEventResult[]> {
   const dayExpr = sqlAnswerDay("confused_at", resetHour);
   const answers = answersOf(listId);
-  const params = [day, ...answers.args];
+  const near = aroundDay("confused_at", day);
   return userDb.getAllAsync<ConfusionEventResult>(
     `SELECT entry_id_a as entryIdA, kanji_literal_a as kanjiLiteralA,
             entry_id_b as entryIdB, kanji_literal_b as kanjiLiteralB,
             confusion_type as confusionType, list_id as listId,
             practice_mode as practiceMode, confused_at as confusedAt
      FROM confusion_events
-     WHERE ${dayExpr} = ? AND ${answers.clause}
+     WHERE ${near.clause} AND ${dayExpr} = ? AND ${answers.clause}
      ORDER BY confused_at ASC`,
-    params,
+    [...near.args, day, ...answers.args],
   );
 }
 
@@ -738,20 +908,20 @@ export function practiceModeLabel(mode: string): string {
       return "In Context";
     case "fill_blank_game":
       return "Fill Blank";
+    case "connect_game":
+      return "Connect";
     case "flashcard":
       return "Flashcard";
     case "typing_flashcard":
       return "Type Flash";
     case "voice":
       return "Voice";
+    // A session is named by its first answer, and a round of the course mixes its steps.
     case "rtk_recognise":
-      return "RTK Recognise";
     case "rtk_identify":
-      return "RTK Identify";
     case "rtk_assemble":
-      return "RTK Assemble";
     case "rtk_write":
-      return "RTK Write";
+      return "Course";
     case "rtk_cloze":
       return "Cloze";
     default:

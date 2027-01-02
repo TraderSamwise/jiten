@@ -16,10 +16,13 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   onUserDb: new Set<() => void>(),
   databases: {} as Record<string, unknown>,
+  onDatabases: new Set<() => void>(),
   params: {} as Record<string, string>,
   accountDeletion: undefined as AccountDeletion | undefined,
   isFocused: true,
   onFocus: new Set<() => void>(),
+  isSignedOut: false,
+  session: { getToken: async (): Promise<string | null> => null, signOut: async () => {} },
   /** Where the router was sent. */
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
@@ -130,7 +133,19 @@ vi.mock("expo-router", () => {
     useGlobalSearchParams: () => h.params,
     usePathname: () => "/",
     useSegments: () => ["(tabs)"],
-    useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
+    useFocusEffect: (effect: React.EffectCallback) =>
+      React.useEffect(() => {
+        let leave = effect();
+        const comeBack = () => {
+          leave?.();
+          leave = effect();
+        };
+        h.onFocus.add(comeBack);
+        return () => {
+          h.onFocus.delete(comeBack);
+          leave?.();
+        };
+      }, [effect]),
     Stack: { Screen: () => null },
     HeaderRight: () => {
       const [header, setHeader] = React.useState<React.ReactNode>(null);
@@ -140,9 +155,18 @@ vi.mock("expo-router", () => {
   };
 });
 vi.mock("@tradersamwise/jiten-reader-react-native/reader-view", () => ({
-  ReaderView: ({ onMessage }: { onMessage: (message: string) => void }) => {
+  ReaderView: ({
+    onMessage,
+    ref,
+  }: {
+    onMessage: (message: string) => void;
+    ref?: React.Ref<object>;
+  }) => {
     h.tellFromBook = onMessage;
-    return <article />;
+    const page = React.useRef<HTMLElement>(null);
+    const focus = () => page.current!.focus();
+    React.useImperativeHandle(ref, () => ({ focus, postMessage() {} }));
+    return <article ref={page} tabIndex={-1} />;
   },
 }));
 vi.mock("@/lib/icons", () => {
@@ -156,12 +180,21 @@ vi.mock("@clerk/clerk-expo", () => {
   return { useSignIn: useForm, useSignUp: useForm };
 });
 vi.mock("@/lib/auth", () => {
-  const auth = { isSignedIn: true, isLoaded: true, userId: "local", getToken: async () => null };
+  const auth = {
+    get isSignedIn() {
+      return !h.isSignedOut;
+    },
+    isLoaded: true,
+    userId: "local",
+    getToken: () => h.session.getToken(),
+    signOut: () => h.session.signOut(),
+  };
   return {
     useAuth: () => auth,
     useUser: () => ({}),
     useIsAccountConfirmed: () => true,
     useAccountDeletion: () => h.accountDeletion,
+    useIsSignedOut: () => h.isSignedOut,
     withClerk: (Page: unknown) => Page,
   };
 });
@@ -172,7 +205,13 @@ vi.mock("@/db/user-provider", () => {
   };
   return { useUserDb: () => React.useSyncExternalStore(subscribe, () => h.userDb) };
 });
-vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
+vi.mock("@/db/provider", () => {
+  const subscribe = (listener: () => void) => {
+    h.onDatabases.add(listener);
+    return () => h.onDatabases.delete(listener);
+  };
+  return { useDatabase: () => React.useSyncExternalStore(subscribe, () => h.databases) };
+});
 vi.mock("@/db/sync-provider", () => {
   const sync = {
     syncStatus: "idle",
@@ -181,7 +220,7 @@ vi.mock("@/db/sync-provider", () => {
     markDirty() {},
     noteClock() {},
     triggerSync: async () => {},
-    clearCloud: async () => {},
+    clearCloud: async () => true,
     withoutSync: (task: () => Promise<unknown>) => task(),
   };
   return { useSync: () => sync };
@@ -269,6 +308,18 @@ export function setCourse(isThere: boolean) {
   h.databases = { ...h.databases, course: isThere ? { frames, db: queries(db) } : null };
 }
 
+/** What the extended data has of names: two readings of 田中, and another spelling of one. */
+function names() {
+  const db = new Database(":memory:");
+  db.exec(`
+    CREATE TABLE names (id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT,
+      translation TEXT, category TEXT, name_freq INTEGER);
+    INSERT INTO names VALUES (1, '田中', 'たなか', 'surname', 'Tanaka', 'person', 1392),
+      (2, '田中', 'でんちゅう', 'given', 'Denchuu', 'person', 1),
+      (3, '田仲', 'たなか', 'surname', 'Tanaka', 'person', 5);`);
+  return db;
+}
+
 /** The databases of a test: one list with the four words of the dictionary, and a book. */
 export async function openDatabases(): Promise<UserDb> {
   const userDb = createTestDb();
@@ -276,9 +327,9 @@ export async function openDatabases(): Promise<UserDb> {
   const dictDb = queries(dictionary());
   h.databases = {
     dictDb,
-    extendedDb: queries(new Database(":memory:")),
+    extendedDb: queries(names()),
     strokesDb: queries(new Database(":memory:")),
-    audioDb: { getFirstAsync: async () => ({}) },
+    recordings: { isFetched: false, has: async () => true, read: async () => null, prepare() {} },
     optionalDataSource: {},
     isReady: true,
     backgroundStatus: [],
@@ -331,15 +382,22 @@ export async function swipe(points: { x: number; y: number }[]) {
 
 export function closePage() {
   cleanup();
+  h.isSignedOut = false;
   h.visited = [];
   h.isFocused = true;
 }
 
-/** A tap on the percentage at the foot of a book. */
-export async function tapPercentage() {
-  h.tellFromBook(JSON.stringify({ type: "percentTap" }));
+/** An open page hears of it as it is next drawn. */
+export const signOut = () => (h.isSignedOut = true);
+
+/** What the pages of the book in the web view tell the app. */
+export async function tellFromBook(message: { type: string; [key: string]: unknown }) {
+  h.tellFromBook(JSON.stringify(message));
   await settle();
 }
+
+/** A tap on the percentage at the foot of a book. */
+export const tapPercentage = () => tellFromBook({ type: "percentTap" });
 
 /** Whether the page is the one on top, or another lies over it. */
 export function setFocused(isFocused: boolean) {
@@ -351,6 +409,33 @@ export function setFocused(isFocused: boolean) {
 export function closeExtendedDb() {
   h.databases = { ...h.databases, extendedDb: null };
 }
+
+/** What `useDatabase()` gives a page, for the test itself, which cannot call a hook. */
+export const databases = () => h.databases as any;
+
+/** Before a page opens: the small dictionary, which has every word but `lacking`. */
+const dictionaryWithout = (lacking: number[]) => {
+  const db = dictionary();
+  for (const table of ["entries", "kanji", "kana", "senses"])
+    db.prepare(
+      `DELETE FROM ${table} WHERE ${table === "entries" ? "id" : "entry_id"} IN (SELECT value FROM json_each(?))`,
+    ).run(JSON.stringify(lacking));
+  return db;
+};
+export function openSmallDictionary(...lacking: number[]) {
+  h.databases = { ...h.databases, dictDb: queries(dictionaryWithout(lacking)) };
+}
+/** It takes the place of the small one, under the page, and has words that are not common too. */
+export async function openFullDictionary(...lacking: number[]) {
+  const full = dictionaryWithout(lacking);
+  full.exec("UPDATE entries SET common = 0 WHERE id = 4");
+  h.databases = { ...h.databases, dictDb: queries(full) };
+  await act(async () => h.onDatabases.forEach((listener) => listener()));
+  await settle(200);
+}
+
+/** What the sign-in service answers who is signed in. */
+export const setSession = (session: typeof h.session) => void (h.session = session);
 
 /** Undefined as for someone without an account. */
 export const setAccountDeletion = (deletion?: AccountDeletion) =>

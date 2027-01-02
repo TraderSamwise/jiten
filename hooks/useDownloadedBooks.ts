@@ -1,11 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
-import { fetchText } from "@/db/sync-engine";
+import { bookTextsOf } from "@/db/sync-engine";
 import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
+import { tellLibraryNotOpen } from "@/lib/not-open";
 import {
   addDownloaded,
   addFromCloud,
@@ -17,15 +18,13 @@ import {
   type SiteBook,
 } from "@/lib/saved-books";
 
-const BOOK_TEXT = { name: "books", pk: "id", col: "raw_content" };
-
 export interface RemoteBook extends Omit<DownloadedBook, "source" | "rawContent"> {
   download: () => Promise<string>;
 }
 
 /**
  * Opening books of a site, and keeping them in the library, from a list of them.
- * What the list shows can be out of date: the clean-up of recent books drops
+ * What the list shows can be out of date: the limit on recent books drops
  * them, and a sync adds and removes them. So each action looks for itself.
  */
 export function useDownloadedBooks(source: DownloadSource) {
@@ -71,9 +70,9 @@ export function useDownloadedBooks(source: DownloadSource) {
       if (!userDb) throw new Error("The library is not open.");
       setDownloading((prev) => new Set(prev).add(book.sourceId));
       try {
-        const textOf = (id: string) => fetchText(tursoClient!, BOOK_TEXT, id);
         const copy =
-          (tursoClient && (await addFromCloud(userDb, source, book, saved, textOf))) ||
+          (tursoClient &&
+            (await addFromCloud(userDb, source, book, saved, bookTextsOf(tursoClient)))) ||
           (await addDownloaded(userDb, { ...book, source, rawContent: await download() }, saved));
         triggerSync();
         return copy;
@@ -88,7 +87,7 @@ export function useDownloadedBooks(source: DownloadSource) {
   /** Read a book, downloaded as a preview if it is not in the library. */
   const open = useCallback(
     async (book: RemoteBook) => {
-      if (!userDb) return;
+      if (!userDb) return tellLibraryNotOpen("Download failed");
       toOpen.current = book.sourceId;
       try {
         const known = await startsEdit(findDownloaded(userDb, source, [book]));
@@ -104,7 +103,7 @@ export function useDownloadedBooks(source: DownloadSource) {
   /** Fetch the text of today. The copy with the older one stays, with the place in it. */
   const downloadAgain = useCallback(
     async (book: RemoteBook) => {
-      if (!userDb) return;
+      if (!userDb) return tellLibraryNotOpen("Download failed");
       try {
         const known = await startsEdit(findDownloaded(userDb, source, [book]));
         const saved = known.get(book.sourceId)?.saved ?? 0;
@@ -120,7 +119,7 @@ export function useDownloadedBooks(source: DownloadSource) {
   /** Put a book in the library, or take it out. */
   const save = useCallback(
     async (book: RemoteBook, saved: 0 | 1) => {
-      if (!userDb) return;
+      if (!userDb) return tellLibraryNotOpen(saved ? "Import failed" : "Not removed");
       try {
         const known = await startsEdit(findDownloaded(userDb, source, [book]));
         const copy = known.get(book.sourceId);

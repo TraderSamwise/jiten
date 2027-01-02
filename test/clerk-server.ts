@@ -6,6 +6,7 @@ export interface Refusal {
   status: number;
   code: string;
   long_message?: string;
+  meta?: { param_name: string };
 }
 type Answer = Record<string, unknown>;
 interface Request {

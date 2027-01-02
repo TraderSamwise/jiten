@@ -11,6 +11,7 @@ import { isUpToDate } from "@/db/user-migrations";
 import { useUserDb } from "@/db/user-provider";
 import { reasonOf } from "@/lib/reason-of";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import { addStudiedWords } from "@/lib/studied-words";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useBuiltInListsStore } from "@/stores/built-in-lists";
 import { useListsStore } from "@/stores/lists";
@@ -25,6 +26,13 @@ async function prepare(
   try {
     const seeded = dictDb && (await seedDefaultListsIfNeeded(userDb, dictDb, frames, onMaking));
     if (seeded) await useBookmarkStore.getState().load(userDb);
+    // The lists are all there without these words, so a failure does not keep them shut.
+    if (dictDb)
+      await addStudiedWords(userDb, dictDb).catch((err) => {
+        if (isClosedUserDbConnectionError(err)) throw err;
+        console.error("could not add the studied words to the lists:", err);
+        if (isStorageFullError(err)) reportStorageFull(err);
+      });
   } finally {
     await useListsStore.getState().load(userDb);
   }

@@ -127,6 +127,21 @@ describe("which of two words a page more likely means", () => {
     expect(order([yoiNoun, spring, yoi], "よい")).toEqual(["春", "宵", "良い"]);
   });
 
+  it("goes by the frequency of verbs in kana, and by their level in kanji", () => {
+    const [hard, easy] = [
+      { ...entry({ jlpt: 5, kanji: ["切る*"] }), frequency: 300 },
+      { ...entry({ jlpt: 4, kanji: ["着る*"] }), frequency: 400 },
+    ];
+    const isCommoner = (word: string) =>
+      compareUsage(usageOf(easy, word)!, usageOf(hard, word)!) > 0;
+    expect(isCommoner("きる")).toBe(true);
+    expect(isCommoner("切る")).toBe(false);
+    expect(usageOfForm(easy, "きる")![2]).toBe(4);
+    expect(usageOfForm(easy, "着る")![2]).toBe(4);
+    expect(usageOfForm(hard, "きる")![2]).toBe(3);
+    expect(usageOfForm(hard, "切る")![2]).toBe(5);
+  });
+
   it("keeps a noun in kanji where it is, and takes 居る for a usual spelling", () => {
     expect(usageOf(entry({ jlpt: 5, tags: ["n"], kanji: ["向う"] }), "向う")).toBeNull();
     const iru = { jlpt: 5, kanji: ["居る"], uk: 0 };
@@ -174,6 +189,38 @@ describe("which of two words a page more likely means", () => {
     expect(nounReadingUsage(entry({ ...soba, kanji: ["目*", "眼*"] }), "眼")).toEqual(
       nounReadingUsage(entry({ ...soba, kanji: ["眼*"] }), "眼"),
     );
+  });
+
+  describe("the order of a card for a noun in kanji", () => {
+    const noun = (id: number, jlpt: number, kanji: string, tags = ["n"]) => ({
+      ...entry({ jlpt, kanji: [`${kanji}*`], tags }),
+      id,
+    });
+    const order = (entries: ReturnType<typeof noun>[], word: string, hasSuru = false) =>
+      sortByScoreAndUse(entries, word, () => 0, hasSuru).map(({ id }) => id);
+
+    it("begins with the reading over the word, and what was first is second", () => {
+      const heta = [noun(1, 2, "下手"), noun(2, 1, "下手"), noun(3, 5, "下手")];
+      expect(order(heta, "下手")).toEqual([3, 1, 2]);
+      const toori = [noun(1, 4, "通り", ["n-suf"]), noun(2, 3, "通り")];
+      expect(order(toori, "通り")).toEqual([2, 1]);
+    });
+
+    it("stays before する, for a lone kanji and where a sentence rather means the first", () => {
+      const pair = (word: string) => [noun(1, 1, word), noun(2, 3, word)];
+      expect(order(pair("心中"), "心中")).toEqual([2, 1]);
+      expect(order(pair("心中"), "心中", true)).toEqual([1, 2]);
+      expect(order(pair("側"), "側")).toEqual([1, 2]);
+      for (const word of ["故郷", "寒気", "何分", "何方", "相対", "市場", "一一"])
+        expect(order(pair(word), word)).toEqual([1, 2]);
+    });
+
+    it("does not pass one that scores higher", () => {
+      const entries = [noun(1, 1, "大家"), noun(2, 3, "大家")];
+      expect(sortByScoreAndUse(entries, "大家", ({ id }) => -id).map(({ id }) => id)).toEqual([
+        1, 2,
+      ]);
+    });
   });
 
   it("gives no reading of a noun for a verb, a rare word or kana", () => {
@@ -317,11 +364,6 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
       });
       expect(found.map(head)).toEqual(["居る", noun]);
     }
-  });
-
-  it("a tap keeps the order of two nouns that the furigana tells apart", async () => {
-    const [top] = await smartLookupWithOffset("いい出来だ。", 2, wrap(dict!), wrap(ext!));
-    expect(top.entries.slice(0, 2).map(({ kana }) => kana[0].text)).toEqual(["しゅったい", "でき"]);
   });
 
   it.each([

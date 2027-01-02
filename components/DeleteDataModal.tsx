@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Switch, View } from "react-native";
-import { Text } from "@/components/ui/text";
+import { View } from "react-native";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { SwitchRow } from "@/components/ui/switch-row";
+import { recovery } from "@/db/phone-recovery";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
 import { DATA_CATEGORIES, deleteSelectedData } from "@/db/sync-helpers";
@@ -22,7 +23,7 @@ interface DeleteDataModalProps {
 export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
   const userDb = useUserDb();
   const { tursoClient, triggerSync } = useSync();
-  const [selected, setSelected] = useState<Set<string>>(new Set(CATEGORY_KEYS));
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
 
   // Without the course its progress is not named, and goes only along with all the rest.
@@ -32,6 +33,12 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
   const chosen = new Set(
     allDataSelected ? CATEGORY_KEYS : shownKeys.filter((key) => selected.has(key)),
   );
+
+  // Nothing is chosen the next time either.
+  function close() {
+    setSelected(new Set());
+    onClose();
+  }
 
   function toggleCategory(key: string) {
     setSelected((prev) => {
@@ -63,12 +70,23 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
     setDeleting(true);
     try {
       await deleteSelectedData(userDb, tursoClient, chosen);
+      let notForgotten: unknown = null;
+      try {
+        if (allDataSelected) recovery.phone?.forget();
+      } catch (err) {
+        // Told at the end, as it must not keep the rest from being done.
+        notForgotten = err;
+      }
       // Reload bookmark store after deletions
       useBookmarkStore.getState().load(userDb);
-      // Sync soft-deletes to remote
-      if (tursoClient) await triggerSync();
+      // Also without a connection so far: another device may just have made the account's database.
+      // Nobody waits for that, as it can take a while and the data here is deleted.
+      const sent = triggerSync();
+      if (tursoClient) await sent;
+      if (notForgotten) throw notForgotten;
 
-      onClose();
+      close();
+      alert("Deleted", "The data that you chose is deleted.");
     } catch (err) {
       alert("Delete Error", reasonOf(err));
     } finally {
@@ -79,11 +97,11 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
   return (
     <Dialog
       visible={visible}
-      onClose={onClose}
+      onClose={close}
       title="Delete Data"
       actions={
         <View className="flex-row gap-2">
-          <Button className="flex-1" variant="outline" label="Cancel" onPress={onClose} />
+          <Button className="flex-1" variant="outline" label="Cancel" onPress={close} />
           <Button
             className="flex-1"
             variant="destructive"
@@ -95,19 +113,25 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
       }
     >
       {/* Select All */}
-      <View className="mt-3 flex-row items-center justify-between py-2">
-        <Text className="text-sm font-medium text-foreground">Select All</Text>
-        <Switch value={allDataSelected} onValueChange={toggleAll} />
-      </View>
+      <SwitchRow
+        label="Select All"
+        value={allDataSelected}
+        onValueChange={toggleAll}
+        className="mt-3 py-2"
+        labelClassName="font-medium"
+      />
 
       <Separator className="my-1" />
 
       {/* Data categories */}
       {shownKeys.map((key) => (
-        <View key={key} className="flex-row items-center justify-between py-2">
-          <Text className="text-sm text-foreground">{DATA_CATEGORIES[key].label}</Text>
-          <Switch value={selected.has(key)} onValueChange={() => toggleCategory(key)} />
-        </View>
+        <SwitchRow
+          key={key}
+          label={DATA_CATEGORIES[key].label}
+          value={selected.has(key)}
+          onValueChange={() => toggleCategory(key)}
+          className="py-2"
+        />
       ))}
     </Dialog>
   );

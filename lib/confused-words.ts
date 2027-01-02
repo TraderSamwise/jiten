@@ -11,6 +11,8 @@
 
 import { isKanji } from "@tradersamwise/jiten-reader-core";
 
+import { kanjiSpellingOf, type SpelledEntry } from "@/lib/word-spelling";
+
 export interface KanaTemplate {
   template: string[];
   kanjiPositions: number[];
@@ -72,15 +74,13 @@ export interface KanjiPositionMatch {
 
 /** A confused word result with per-position match details. */
 export interface ConfusedWordResult {
-  entry: { id: number; kanji: { text: string }[]; [key: string]: any };
+  entry: EntryLike;
   matches: KanjiPositionMatch[];
   bestSimilarity: number;
 }
 
 /** Minimal interface for entries used by findConfusedWords. */
-export interface EntryLike {
-  id: number;
-  kanji: { text: string }[];
+export interface EntryLike extends SpelledEntry {
   [key: string]: any;
 }
 
@@ -103,7 +103,7 @@ export async function findConfusedWords(
   getSimilarKanji: (literal: string, limit: number) => Promise<SimilarKanjiLike[]>,
   getEntries: (entryIds: number[]) => Promise<EntryLike[]>,
 ): Promise<ConfusedWordResult[]> {
-  const kanjiText = failedEntry.kanji[0]?.text;
+  const kanjiText = kanjiSpellingOf(failedEntry);
   if (!kanjiText) return [];
 
   const tmpl = getKanaTemplate(kanjiText);
@@ -128,7 +128,7 @@ export async function findConfusedWords(
   const results: ConfusedWordResult[] = [];
 
   for (const candidate of candidates) {
-    const candKanji = candidate.kanji[0]?.text;
+    const candKanji = kanjiSpellingOf(candidate);
     if (!candKanji) continue;
     if (!matchesKanaTemplate(candKanji, tmpl.template)) continue;
 

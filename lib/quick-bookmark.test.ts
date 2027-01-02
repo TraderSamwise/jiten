@@ -329,7 +329,9 @@ describe("the screen and the database agree", () => {
       );
       expect(onScreen.sort()).toEqual(rows.map((r) => `${r.key} ${r.list}`).sort());
       for (const list of useListsStore.getState().lists) {
-        expect(list.entryCount).toBe(rows.filter((r) => r.list === list.id).length);
+        const held = rows.filter((r) => r.list === list.id);
+        expect(list.entryCount).toBe(held.length);
+        expect(list.kanjiCount).toBe(held.filter((r) => r.key.startsWith("k:")).length);
       }
     }
   });

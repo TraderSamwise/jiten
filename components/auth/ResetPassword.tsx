@@ -1,10 +1,24 @@
 import React, { useState } from "react";
 import { useSignIn } from "@clerk/clerk-expo";
-import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
+import {
+  CodeField,
+  CodeSent,
+  EmailField,
+  FormError,
+  PasswordField,
+} from "@/components/auth/fields";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
-import { answered, clerkErrorCode, NOT_LOADED, SignInError, WRONG_CODE } from "@/lib/clerk-errors";
+import {
+  answered,
+  clerkErrorCode,
+  NO_CODE,
+  NO_EMAIL,
+  NOT_LOADED,
+  SignInError,
+  WRONG_CODE,
+} from "@/lib/clerk-errors";
 import { canLackPassword, offeredProviders, type SignIn } from "@/lib/provider-sign-in";
 
 /** What Clerk says of an address without an account, or of an account without a password. */
@@ -14,6 +28,14 @@ const NOTHING_TO_RESET = [
   "no_password_set",
 ];
 
+/** Where such accounts can be, as this page cannot tell whether this is one. */
+function withoutPassword(): string {
+  if (!canLackPassword()) return "";
+  return offeredProviders().length > 0
+    ? " An account made with Apple or Google has none: go back and sign in with that."
+    : " An account made with Apple or Google has none, and can only be opened on jiten.tokyo or in a version of Jiten with those buttons.";
+}
+
 interface ResetFactor {
   strategy: "reset_password_email_code";
   emailAddressId: string;
@@ -22,8 +44,8 @@ interface ResetFactor {
 interface ResetPasswordProps {
   email: string;
   onChangeEmail: (email: string) => void;
-  /** The new password is set. Goes on with what Clerk says to that. */
-  onReset: (signIn: SignIn) => void;
+  /** The new password is set. Goes on with what Clerk says to that, and this step waits for it. */
+  onReset: (signIn: SignIn) => Promise<void>;
   onBack: () => void;
 }
 
@@ -33,6 +55,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const [step, setStep] = useState<"email" | "code" | "password">("email");
   const [factor, setFactor] = useState<ResetFactor | null>(null);
   const [code, setCode] = useState("");
+  const [sent, setSent] = useState(0);
   const [password, setPassword] = useState("");
 
   /** Null if there is no account with this address, or it has no password. */
@@ -60,9 +83,10 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
 
   const sendCode = (way: ResetFactor | null) =>
     run(async () => {
-      if (!/\S@\S/.test(email)) throw new SignInError("Please enter your email address.");
+      if (!/\S@\S/.test(email)) throw new SignInError(NO_EMAIL);
       // Nobody is told that there is no such account: the next step looks the same.
       setFactor(await askForCode(way));
+      setSent((n) => (step === "code" ? n + 1 : 1));
       setCode("");
       setStep("code");
     }, "The code could not be sent");
@@ -70,7 +94,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const verifyCode = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      if (!code.trim()) throw new SignInError("Please enter the code.");
+      if (!code.trim()) throw new SignInError(NO_CODE);
       if (!factor) throw new SignInError(WRONG_CODE);
       await answered(signIn, (r) =>
         r.attemptFirstFactor({ strategy: factor.strategy, code: code.trim() }),
@@ -81,7 +105,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const savePassword = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      onReset(
+      await onReset(
         await answered(signIn, (r) => r.resetPassword({ password, signOutOfOtherSessions: true })),
       );
     }, "The password could not be changed");
@@ -95,6 +119,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
         <EmailField
           value={email}
           onChangeText={onChangeEmail}
+          autoFocus
           returnKeyType="go"
           onSubmitEditing={() => sendCode(null)}
         />
@@ -117,13 +142,9 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   if (step === "code")
     return (
       <>
-        <AnnouncedText className="text-muted-foreground text-center mb-4">
-          {`If there is an account with a password for ${email.trim()}, we sent a code to that address.`}
-          {canLackPassword() &&
-            (offeredProviders().length > 0
-              ? " An account made with Apple or Google has none: go back and sign in with that."
-              : " An account made with Apple or Google has none, and can only be opened on jiten.tokyo or in a version of Jiten with those buttons.")}
-        </AnnouncedText>
+        <CodeSent sent={sent}>
+          {`If there is an account with a password for ${email.trim()}, we sent a ${sent > 1 ? "new " : ""}code to that address.${withoutPassword()}`}
+        </CodeSent>
         <CodeField value={code} onChangeText={setCode} onSubmitEditing={verifyCode} />
         <FormError error={error} />
         <Button
@@ -160,7 +181,8 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
         label="New password"
         value={password}
         onChangeText={setPassword}
-        textContentType="newPassword"
+        autoComplete="new-password"
+        autoFocus
         onSubmitEditing={savePassword}
       />
       <FormError error={error} />

@@ -7,6 +7,7 @@ import {
   Platform,
   InteractionManager,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
@@ -14,9 +15,11 @@ import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { cn } from "@/lib/utils";
+import { useMenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { LoadFailed } from "@/components/LoadFailed";
 import { Button } from "@/components/ui/button";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, Pencil } from "@/lib/icons";
@@ -49,6 +52,7 @@ import { StrokeOrderDiagram } from "@/components/StrokeOrderDiagram";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { spellingWithKanji } from "@/lib/entry-surface";
 import { japaneseFontStyle } from "@/lib/japanese-font";
+import { frequencyLabel, schoolLabel } from "@/lib/kanji-labels";
 import { strokeCountLabel } from "@/lib/stroke-count";
 import type {
   KanjiCharacter,
@@ -57,6 +61,7 @@ import type {
   DictEntry,
   KanjiPrimitive,
 } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface KanjiDetailProps {
   literal: string;
@@ -67,11 +72,104 @@ function listTitle(title: string, shown: number, total: number): string {
   return shown < total ? `${title} · first ${shown} of ${total}` : title;
 }
 
+/** Without it there is a page of its own. */
+const KANJI = "this kanji";
+/** The parts of the page whose data could be missing without a word. */
+const SIMILAR = "similar kanji";
+const COMPONENTS = "components";
+const WORDS = "words";
+const USED_IN = "kanji with this component";
+/** Of files of their own, which can come later than the dictionary. */
+const STROKES = "stroke order";
+const PRIMITIVES = "primitive elements";
+
+/** How many words, and kanji with this one in them, are shown at first and added each time. */
+const PAGE = 30;
+
+interface ShowMoreProps {
+  shown: number;
+  total: number;
+  hasFailed: boolean;
+  onPress(): void;
+  onRetry(): void;
+}
+
+/** Below a list that stops short, or whose next part could not be read. */
+function ShowMore({ shown, total, hasFailed, onPress, onRetry }: ShowMoreProps) {
+  if (shown === 0 || (shown >= total && !hasFailed)) return null;
+  return (
+    <View className="mt-2 items-start gap-2">
+      {hasFailed && (
+        // The top of the page names it too, and announces it.
+        <Text className="text-muted-foreground">More could not be loaded.</Text>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        label={hasFailed ? "Try again" : `Show ${Math.min(PAGE, total - shown)} more`}
+        onPress={hasFailed ? onRetry : onPress}
+      />
+    </View>
+  );
+}
+
+/** Once the page has come in. What answers after the page went on to something else is dropped. */
+function loadLater(load: (isCurrent: () => boolean) => void): () => void {
+  let isCurrent = true;
+  const task = InteractionManager.runAfterInteractions(() => load(() => isCurrent));
+  return () => {
+    isCurrent = false;
+    task.cancel();
+  };
+}
+
+/** In percent. Below it the list is mostly of kanji that look nothing like this one. */
+const LOOKS_SIMILAR = 50;
+
 const NOT_SAVED = "That did not save. Try again.";
 /** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
 const NO_DETAILS = "The dictionary has no details on this kanji.";
 
+/** At the size of the text that the labels are made for, `w-16` on a phone. */
+const LABEL_WIDTH = 56;
+/** Beyond that the readings would have no room left. */
+const MAX_LABEL_SCALE = 2;
+
+function ReadingRow({
+  label,
+  readings,
+  className,
+}: {
+  label: string;
+  readings: string[];
+  className?: string;
+}) {
+  const { fontScale } = useWindowDimensions();
+  if (readings.length === 0) return null;
+  const width = LABEL_WIDTH * Math.min(fontScale, MAX_LABEL_SCALE);
+  return (
+    <View className={cn("flex-row items-baseline gap-2", className)}>
+      <Text
+        className="text-xs text-muted-foreground w-16"
+        style={fontScale > 1 && { width }}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+      <View className="flex-1 flex-row flex-wrap">
+        {readings.map((reading, i) => (
+          <Text key={i} className="text-base text-foreground">
+            {reading}
+            {i < readings.length - 1 && "、 "}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export function KanjiDetail({ literal }: KanjiDetailProps) {
+  const side = useSidePadding("list");
   const { dictDb, strokesDb, course, isReady } = useDatabase();
   const hasRtk = useFeature("rtk");
   const frame = course?.frames.get(literal);
@@ -89,9 +187,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const [primitives, setPrimitives] = useState<KanjiPrimitive[]>([]);
   const [words, setWords] = useState<DictEntry[]>([]);
   const [wordTotal, setWordTotal] = useState(0);
+  const [wordLimit, setWordLimit] = useState(PAGE);
   const [searchOnly, setSearchOnly] = useState<SearchOnlySpelling | null>(null);
   const [usedIn, setUsedIn] = useState<KanjiCharacter[]>([]);
   const [usedInTotal, setUsedInTotal] = useState(0);
+  const [usedInLimit, setUsedInLimit] = useState(PAGE);
   const [componentKanji, setComponentKanji] = useState<Map<string, KanjiCharacter>>(new Map());
   const [componentUserKeywords, setComponentUserKeywords] = useState<Map<string, string>>(
     new Map(),
@@ -110,8 +210,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`k:${literal}`));
   const { handlePress, handleLongPress, popoverVisible, dismissPopover, onListToggled } =
     useQuickBookmarkKanji(literal, isBookmarked);
-  const bookmarkRef = useRef<View>(null);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
+  const menuButton = useMenuButton();
   const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
     useKanjiMnemonic(literal);
   const [storyError, setStoryError] = useState<string | null>(null);
@@ -173,69 +272,107 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     }
   };
 
-  function measureAndRun(callback: () => void) {
-    measureMenuButton(bookmarkRef.current, (button) => {
-      setMenuButton(button);
-      callback();
-    });
-  }
+  /** The parts of the page whose data could not be read, and would be missing without a word. */
+  const [missing, setMissing] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const noteMissing = (part: string, isCurrent: () => boolean) => (err: unknown) => {
+    console.warn(`[KanjiDetail] could not load: ${part}`, err);
+    if (isCurrent()) setMissing((parts) => [...parts.filter((each) => each !== part), part]);
+  };
+  const forget = (...read: string[]) =>
+    setMissing((parts) =>
+      parts.some((part) => read.includes(part))
+        ? parts.filter((part) => !read.includes(part))
+        : parts,
+    );
+  const retry = () => setAttempt((count) => count + 1);
 
   useEffect(() => {
+    forget(KANJI, SIMILAR, COMPONENTS);
     if (!dictDb || !isReady || !literal) return;
-    let cancelled = false;
-
-    const task = InteractionManager.runAfterInteractions(() => {
+    return loadLater((isCurrent) => {
+      const ifCurrent =
+        <T,>(show: (found: T) => void) =>
+        (found: T) => {
+          if (isCurrent()) show(found);
+        };
       getKanjiAsync(dictDb, literal)
-        .then((found) => {
-          setKanji(found);
-          setAbsence(found ? null : NO_DETAILS);
-        })
-        .catch((err) => {
-          console.warn("[KanjiDetail] could not load the kanji", err);
-          setAbsence("This kanji could not be loaded.");
-        });
+        .then(
+          ifCurrent((found) => {
+            setKanji(found);
+            setAbsence(found ? null : NO_DETAILS);
+          }),
+        )
+        .catch(noteMissing(KANJI, isCurrent));
       getSimilarKanjiAsync(dictDb, literal)
-        .then(setSimilar)
-        .catch(() => {});
+        .then(
+          ifCurrent((found) =>
+            setSimilar(found.filter(({ score }) => Math.round(score * 100) >= LOOKS_SIMILAR)),
+          ),
+        )
+        .catch(noteMissing(SIMILAR, isCurrent));
       getSimilarByMeaningAsync(dictDb, literal)
-        .then(setSimilarMeaning)
-        .catch((e) => console.warn("similarMeaning query failed:", e));
+        .then(ifCurrent(setSimilarMeaning))
+        .catch(noteMissing(SIMILAR, isCurrent));
       getRadicalsForKanjiAsync(dictDb, literal)
-        .then(setRadicals)
-        .catch(() => {});
-      getWordsForKanjiAsync(dictDb, literal)
+        .then(
+          ifCurrent((found) => {
+            // The meanings of those before can have failed since.
+            forget(COMPONENTS);
+            setRadicals(found);
+          }),
+        )
+        .catch(noteMissing(COMPONENTS, isCurrent));
+    });
+  }, [dictDb, isReady, literal, attempt]);
+
+  useEffect(() => {
+    forget(WORDS);
+    if (!dictDb || !isReady || !literal) return;
+    return loadLater((isCurrent) => {
+      getWordsForKanjiAsync(dictDb, literal, wordLimit)
         .then((found) => {
           // The small dictionary may answer after the full one.
-          if (cancelled) return;
+          if (!isCurrent()) return;
           setWords(found.words);
           setWordTotal(found.total);
           setSearchOnly(found.searchOnly);
         })
-        .catch(() => {});
-      getKanjiUsingRadicalAsync(dictDb, literal)
+        .catch(noteMissing(WORDS, isCurrent));
+    });
+  }, [dictDb, isReady, literal, wordLimit, attempt]);
+
+  useEffect(() => {
+    forget(USED_IN);
+    if (!dictDb || !isReady || !literal) return;
+    return loadLater((isCurrent) => {
+      getKanjiUsingRadicalAsync(dictDb, literal, usedInLimit)
         .then((found) => {
+          if (!isCurrent()) return;
           setUsedIn(found.kanji);
           setUsedInTotal(found.total);
         })
-        .catch(() => {});
+        .catch(noteMissing(USED_IN, isCurrent));
     });
-    return () => {
-      cancelled = true;
-      task.cancel();
-    };
-  }, [dictDb, isReady, literal]);
+  }, [dictDb, isReady, literal, usedInLimit, attempt]);
 
   // Lazy-load stroke paths from background-downloaded strokes DB
   useEffect(() => {
+    forget(STROKES);
     if (!strokesDb || !literal) return;
+    let isCurrent = true;
     getStrokePathsAsync(strokesDb, literal)
-      .then(setStrokePaths)
-      .catch(() => {});
-  }, [strokesDb, literal]);
+      .then((found) => isCurrent && setStrokePaths(found))
+      .catch(noteMissing(STROKES, () => isCurrent));
+    return () => {
+      isCurrent = false;
+    };
+  }, [strokesDb, literal, attempt]);
 
   // The course's primitives, where there is a course
   const courseDb = course?.db;
   useEffect(() => {
+    forget(PRIMITIVES);
     if (!courseDb || !literal) {
       setPrimitives([]);
       return;
@@ -243,22 +380,27 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     let isCurrent = true;
     getPrimitivesForKanjiAsync(courseDb, literal)
       .then((found) => isCurrent && setPrimitives(found))
-      .catch(() => {});
+      .catch(noteMissing(PRIMITIVES, () => isCurrent));
     return () => {
       isCurrent = false;
     };
-  }, [courseDb, literal]);
+  }, [courseDb, literal, attempt]);
 
   // Fetch kanji data for each radical/component to show meanings
   useEffect(() => {
     if (!dictDb || radicals.length === 0) return;
+    let isCurrent = true;
     getKanjiBatchAsync(dictDb, radicals)
       .then((kanjiList) => {
+        if (!isCurrent) return;
         const map = new Map<string, KanjiCharacter>();
         for (const k of kanjiList) map.set(k.literal, k);
         setComponentKanji(map);
       })
-      .catch(() => {});
+      .catch(noteMissing(COMPONENTS, () => isCurrent));
+    return () => {
+      isCurrent = false;
+    };
   }, [dictDb, radicals]);
 
   // Batch-load user keywords for component radicals (re-fetch on focus)
@@ -319,18 +461,36 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       {words.map((entry) => (
         <EntryCard key={entry.id} entry={entry} surface={spellingWithKanji(entry.kanji, literal)} />
       ))}
+      <ShowMore
+        shown={words.length}
+        total={wordTotal}
+        hasFailed={missing.includes(WORDS)}
+        onRetry={retry}
+        onPress={() => setWordLimit((limit) => limit + PAGE)}
+      />
     </View>
   );
 
-  if (!kanji && absence) {
+  const missingNote = missing.length > 0 && (
+    <LoadFailed message={`Could not be loaded: ${missing.join(", ")}.`} onRetry={retry} />
+  );
+
+  const isUnread = missing.includes(KANJI);
+  if (!kanji && (absence || isUnread)) {
     return (
-      <ScrollView className="flex-1 bg-background" contentContainerStyle={{ padding: 16 }}>
+      <ScrollView
+        className="flex-1 bg-background"
+        contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
+      >
         <View className="items-center mb-6">
           <Text className="text-7xl text-foreground leading-tight" style={japaneseFontStyle(72)}>
             {literal}
           </Text>
-          <Text className="mt-2 text-center text-muted-foreground">{absence}</Text>
+          {absence && !isUnread && (
+            <Text className="mt-2 text-center text-muted-foreground">{absence}</Text>
+          )}
         </View>
+        {missingNote}
         {wordList}
       </ScrollView>
     );
@@ -348,16 +508,16 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerStyle={{ padding: 16 }}
+      contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
       keyboardShouldPersistTaps="handled"
     >
       {/* Header */}
       <View className="items-center mb-6">
         <View className="flex-row justify-end w-full mb-2">
           <Pressable
-            ref={bookmarkRef}
-            onPress={() => measureAndRun(handlePress)}
-            onLongPress={() => measureAndRun(handleLongPress)}
+            ref={menuButton.ref}
+            onPress={() => menuButton.measure(handlePress)}
+            onLongPress={() => menuButton.measure(handleLongPress)}
             accessibilityLabel="Bookmark"
             selected={isBookmarked}
             className="p-1"
@@ -389,13 +549,12 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           ) : editingKeyword ? (
             <TextInput
               ref={keywordInputRef}
-              className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
+              className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-link placeholder:text-muted-foreground"
               value={keywordDraft}
               onChangeText={setKeywordDraft}
               editable={!savingKeyword}
               placeholder={frame?.keyword ?? "keyword"}
               accessibilityLabel="Keyword"
-              placeholderTextColor="#999"
               autoFocus
               onSubmitEditing={commitKeyword}
               onBlur={commitKeyword}
@@ -409,15 +568,15 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
               <Text
                 className={
                   keyword
-                    ? "text-lg font-medium text-blue-500"
+                    ? "text-lg font-medium text-link"
                     : frame?.keyword
                       ? "text-lg text-muted-foreground"
-                      : "text-lg italic text-muted-foreground/50"
+                      : "text-lg italic text-muted-foreground"
                 }
               >
                 {keyword ?? frame?.keyword ?? "set keyword…"}
               </Text>
-              <Pencil size={13} className="text-muted-foreground/50" />
+              <Pencil size={13} className="text-muted-foreground" />
             </Pressable>
           )}
         </View>
@@ -426,13 +585,13 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
         )}
         <View className="flex-row flex-wrap justify-center gap-2 mt-3">
-          {kanji.grade != null && <Badge variant="secondary" label={`Grade ${kanji.grade}`} />}
+          {kanji.grade != null && <Badge variant="secondary" label={schoolLabel(kanji.grade)} />}
           {/* 0 for a character that the kanji list has no count for. */}
           {kanji.strokeCount > 0 && (
             <Badge variant="outline" label={strokeCountLabel(kanji.strokeCount)} />
           )}
           {kanji.frequencyRank != null && (
-            <Badge variant="outline" label={`#${kanji.frequencyRank}`} />
+            <Badge variant="outline" label={frequencyLabel(kanji.frequencyRank)} />
           )}
           {frame && <Badge variant="outline" label={`Heisig ${frame.index}`} />}
           {frame?.lesson != null && (
@@ -440,7 +599,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           )}
         </View>
         {frame && (
-          <View className="flex-row gap-2 mt-3">
+          <View className="flex-row flex-wrap justify-center gap-2 mt-3">
             <Button
               variant="outline"
               size="sm"
@@ -456,6 +615,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           </View>
         )}
       </View>
+
+      {missingNote}
 
       {/* Stroke Order */}
       {strokePaths.length > 0 && (
@@ -475,7 +636,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <Text className="text-sm font-medium text-muted-foreground">Mnemonic</Text>
           {mnemonic && !editingMnemonic && (
             <Pressable onPress={startEditStory} accessibilityLabel="Edit story">
-              <Text className="text-xs font-medium text-blue-500">Edit</Text>
+              <Text className="text-xs font-medium text-link">Edit</Text>
             </Pressable>
           )}
         </View>
@@ -519,7 +680,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       {/* Glyph origin — Wiktionary, CC BY-SA 4.0 (see THIRD_PARTY_NOTICES.md) */}
       {kanji.glyphOrigin ? (
         <Card className="mb-3">
-          <Text className="text-sm font-medium text-muted-foreground mb-2">Glyph origin</Text>
+          <Text className="text-sm font-medium text-muted-foreground mb-2">Origin</Text>
           <Text className="text-base text-foreground">
             {firstSentences(kanji.glyphOrigin, 320)}
           </Text>
@@ -531,51 +692,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       {(kanji.readingsOn.length > 0 || kanji.readingsKun.length > 0 || kanji.nanori.length > 0) && (
         <Card className="mb-3">
           <Text className="text-sm font-medium text-muted-foreground mb-2">Readings</Text>
-          {kanji.readingsOn.length > 0 && (
-            <View className="flex-row items-baseline gap-2 mb-2">
-              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-                ON'yomi
-              </Text>
-              <View className="flex-1 flex-row flex-wrap">
-                {kanji.readingsOn.map((r, i) => (
-                  <Text key={i} className="text-base text-foreground">
-                    {r}
-                    {i < kanji.readingsOn.length - 1 && "、 "}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          )}
-          {kanji.readingsKun.length > 0 && (
-            <View className="flex-row items-baseline gap-2 mb-2">
-              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-                KUN'yomi
-              </Text>
-              <View className="flex-1 flex-row flex-wrap">
-                {kanji.readingsKun.map((r, i) => (
-                  <Text key={i} className="text-base text-foreground">
-                    {r}
-                    {i < kanji.readingsKun.length - 1 && "、 "}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          )}
-          {kanji.nanori.length > 0 && (
-            <View className="flex-row items-baseline gap-2">
-              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-                Nanori
-              </Text>
-              <View className="flex-1 flex-row flex-wrap">
-                {kanji.nanori.map((r, i) => (
-                  <Text key={i} className="text-base text-foreground">
-                    {r}
-                    {i < kanji.nanori.length - 1 && "、 "}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          )}
+          <ReadingRow label="ON'yomi" readings={kanji.readingsOn} className="mb-2" />
+          <ReadingRow label="KUN'yomi" readings={kanji.readingsKun} className="mb-2" />
+          <ReadingRow label="In names" readings={kanji.nanori} />
         </Card>
       )}
 
@@ -652,7 +771,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                   const courseKw = course?.frames.get(r)?.keyword;
                   const meaning = userKw ?? courseKw ?? ck?.meanings[0];
                   const meaningColor = userKw
-                    ? "text-xs text-blue-500 font-medium"
+                    ? "text-xs text-link font-medium"
                     : courseKw
                       ? "text-xs text-foreground font-medium"
                       : "text-xs text-muted-foreground";
@@ -702,9 +821,6 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                   className="items-center rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
                 >
                   <Text className="text-xl font-bold text-foreground">{s.literal}</Text>
-                  <Text className="text-xs text-muted-foreground">
-                    {Math.round(s.score * 100)}%
-                  </Text>
                 </Pressable>
               ))}
             </View>
@@ -766,6 +882,13 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 </Pressable>
               ))}
             </View>
+            <ShowMore
+              shown={usedIn.length}
+              total={usedInTotal}
+              hasFailed={missing.includes(USED_IN)}
+              onRetry={retry}
+              onPress={() => setUsedInLimit((limit) => limit + PAGE)}
+            />
           </CollapsibleSection>
         </Card>
       )}
@@ -835,10 +958,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         visible={popoverVisible}
         onClose={() => {
           dismissPopover();
-          setMenuButton(undefined);
+          menuButton.forget();
         }}
         kanjiLiteral={literal}
-        button={menuButton}
+        button={menuButton.button}
         onListToggled={onListToggled}
       />
     </ScrollView>

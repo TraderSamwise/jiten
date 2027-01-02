@@ -22,15 +22,15 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
   const miniDb = new Database(miniDbPath);
   miniDb.pragma("journal_mode = WAL");
 
-  // Create identical schema to full DB (minus word_audio which is split out)
-  miniDb.exec(`
-    CREATE TABLE entries (
-      id INTEGER PRIMARY KEY,
-      common INTEGER NOT NULL DEFAULT 0,
-      priority INTEGER NOT NULL DEFAULT 0,
-      jlpt_level INTEGER
-    );
+  miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
 
+  // Create identical schema to full DB (minus word_audio which is split out). Steps add columns to
+  // `entries`, which a full build does not have.
+  const entries = miniDb
+    .prepare("SELECT sql FROM source.sqlite_master WHERE type = 'table' AND name = 'entries'")
+    .get() as { sql: string };
+  miniDb.exec(entries.sql);
+  miniDb.exec(`
     CREATE TABLE kanji (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       entry_id INTEGER NOT NULL REFERENCES entries(id),
@@ -66,14 +66,13 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
     );
   `);
 
-  // ATTACH the full DB and copy common entries + kanji tables
-  miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
-
   // Copy common entries and their associated data, and お酒, which only has a level: the JLPT
   // lists of a new user are made from this file.
   miniDb.exec(
     `INSERT INTO entries SELECT * FROM source.entries WHERE common = 1 OR jlpt_level IS NOT NULL`,
   );
+  // Apps take a file with any uncommon word for the full dictionary, `hasAllEntries()`.
+  miniDb.exec("UPDATE entries SET common = 1 WHERE common = 0");
   miniDb.exec(
     `INSERT INTO kanji SELECT * FROM source.kanji WHERE entry_id IN (SELECT id FROM entries)`,
   );
@@ -133,12 +132,14 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
     "frequency_rank",
     "jlpt_old",
     "jlpt_level",
+    "jlpt_list_level",
     "readings_on",
     "readings_kun",
     "meanings",
     "nanori",
     "radical_classical",
     "radical_nelson",
+    // The heisig columns are empty, but apps from before the course had its own file ask for them.
     "heisig_index",
     "unicode_codepoint",
     "stroke_paths",
@@ -165,6 +166,7 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
       frequency_rank INTEGER,
       jlpt_old INTEGER,
       jlpt_level INTEGER,
+      jlpt_list_level INTEGER,
       readings_on TEXT,
       readings_kun TEXT,
       meanings TEXT,
@@ -207,8 +209,6 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
     CREATE INDEX idx_kc_frequency ON kanji_characters(frequency_rank);
     CREATE INDEX idx_kc_stroke_count ON kanji_characters(stroke_count);
     CREATE INDEX idx_kc_radical ON kanji_characters(radical_classical);
-    CREATE INDEX idx_kc_heisig ON kanji_characters(heisig_index);
-    CREATE INDEX idx_kc_heisig_lesson ON kanji_characters(heisig_lesson, heisig_index);
     CREATE INDEX idx_kr_radical ON kanji_radicals(radical);
     CREATE INDEX idx_ks_literal_rank ON kanji_similarity(literal, rank);
   `);

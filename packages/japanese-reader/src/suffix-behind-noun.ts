@@ -237,6 +237,119 @@ export function readingAsSuffix(
   return naka ?? (isSuffixBehind(front, kanji) ? asSuffix : null);
 }
 
+/**
+ * A noun before 通り: it ends in a kanji, but not in a number, 三通り and 全通り, or a day, 昨日通りで, or it
+ * is in katakana or one of a few in kana.
+ */
+const BEFORE_DOORI =
+  /(?:[々\p{Script=Han}](?<![〇一二三四五六七八九十百千万億壱弐参何数幾全限風今朝晩夜夕]|[今昨明毎先翌]日)|[ァ-ヺ][ァ-ヺー]+|\p{Script=Han}[りみきけ]|見かけ|言いつけ|決まり)$/u;
+/** 通る and not a suffix: 審査通りやすい, but 時間通りにくる. */
+const FORM_OF_TORU =
+  /^(?:そう|ながら|つつ|ま[すしせく]|た[いがく]|やす|易|にく[いかくそ]|づら|次第|さえ|かけ|かか)/;
+/** Behind these 通り is the street, if somebody is on it or comes out to it: 先週通りで and 突然通りに出た, but 昨年通りに. */
+const TIME_OR_ADVERB =
+  /(?:[先今来毎][週月年]|去年|昨年|最近|夜中|午[前後]|夕方|当時|この前|突然|結局|一歩|全員|彼女?)$/;
+const ON_THE_STREET = /^(?:[でを]|[にへ][出飛])/;
+
+const LENGTH_BEFORE_BURI =
+  /(?:[0-9０-９〇一二三四五六七八九十百千何数半ヵヶカケか](?:日|月|年|週間?|時間|分|年間)|久)$/;
+/** 語り, はたらき and やり, but not 思い切り, where 振り is a form of 振る. */
+const STEM_BEFORE_BURI = /(?:\p{Script=Han}(?<!切)[りき]|(?:はた|働)らき|やり)$/u;
+/** 混雑 and 逃走, but not what is swung or given, 竹刀, 片手 and 番号, nor 数回 and 時々. */
+const NOUN_BEFORE_BURI =
+  /\p{Script=Han}{2}(?<![〇一二三四五六七八九十百千万億何数幾回度手刀剣棒旗腰首尻号題下])$/u;
+const PARTICLE_BEHIND_BURI = /^(?:[のにだでをがはと]|も(?!ぎ))/;
+const BEHIND_LENGTH = /^(?:$|[^\p{Script=Han}ぁ-ゖ]|[よね]|[くぐ]らい|じゃ|か(?![ざぶえけ]))/u;
+
+/** Whether 通り and 振り are どおり and ぶり here, right behind a noun: 時刻通り, 昔通り and 混雑振り. */
+const VOICED_BEHIND_NOUN: ReadonlyMap<
+  string,
+  { reading: string; isHere: (before: string, behind: string) => boolean }
+> = new Map([
+  [
+    "通り",
+    {
+      reading: "どおり",
+      isHere: (before, behind) =>
+        BEFORE_DOORI.test(before) &&
+        !FORM_OF_TORU.test(behind) &&
+        !(TIME_OR_ADVERB.test(before) && ON_THE_STREET.test(behind)),
+    },
+  ],
+  // 10日付けの and 10日付けで, and not 10日付けた or 三日付け忘れた.
+  [
+    "付け",
+    {
+      reading: "づけ",
+      isHere: (before, behind) =>
+        /[0-9０-９〇一二三四五六七八九十何]日$/.test(before) &&
+        /^(?:$|[のでをはが]|[^\p{L}、])/u.test(behind),
+    },
+  ],
+  [
+    "振り",
+    {
+      reading: "ぶり",
+      isHere: (before, behind) => {
+        const goesOn = PARTICLE_BEHIND_BURI.test(behind);
+        if (LENGTH_BEFORE_BURI.test(before)) return goesOn || BEHIND_LENGTH.test(behind);
+        return goesOn && (STEM_BEFORE_BURI.test(before) || NOUN_BEFORE_BURI.test(before));
+      },
+    },
+  ],
+]);
+
+/** どおり or ぶり for 通り or 振り on its line, null where it is no suffix. The furigana and a tap ask it. */
+export function readingBehindNoun(
+  word: string,
+  before: () => string,
+  behind: string,
+): string | null {
+  const voiced = VOICED_BEHIND_NOUN.get(word);
+  return voiced?.isHere(before(), behind) ? voiced.reading : null;
+}
+
+/** With the units of 30％超え and 30℃超え. */
+const ENDS_IN_NOUN = /[々\p{Script=Han}ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９%％℃°\u3380-\u33df]$/u;
+const ENDS_IN_STEM = /[いきぎしじちひびみりえけげせぜてでねへべめれ]$/;
+/** しょうゆ and らっきょう, and not 海水に. */
+const MAY_BE_NOUN_IN_KANA = /[ぁ-ゖ](?<![をにでともはがへて])$/;
+
+/** Rare words that give way to a form of a common one, `givesWayToForm`, and where each is meant after all. */
+const RARE_WORDS: ReadonlyMap<string, (before: string, behind: string) => boolean> = new Map([
+  // 出ずる, いずる, has no でる in it.
+  ["出ず", (_: string, behind: string) => /^[るれ]/.test(behind)],
+  // 弾き返す and そろばんを弾き are はじく, and 何度も弾きかえた is not.
+  [
+    "弾き",
+    (before: string, behind: string) =>
+      /^(?:[落返飛取]|かえ[さしすせそ]|とば)/.test(behind) || /(?:そろばん|算盤)を$/.test(before),
+  ],
+  // まぬがれ難し is がたし behind a verb. 難し in 難しすぎる is not.
+  [
+    "難し",
+    (before: string, behind: string) =>
+      ENDS_IN_STEM.test(before) && !/^[すいくさかそげみめけ過]/.test(behind),
+  ],
+]);
+
+export const mayBeRareWord = (word: string) => RARE_WORDS.has(word);
+
+/** How such a word is read where it is meant after all, or null. A suffix is right behind a noun: 山|越え and 30％|超え. */
+export function readingOfRareWordHere(
+  word: string,
+  rare: string,
+  before: string,
+  behind: string,
+): string | null {
+  const isHere = RARE_WORDS.get(word);
+  if (isHere) return isHere(before, behind) ? (word === "難し" ? "がた" : rare) : null;
+  // しょうゆ漬け and らっきょう漬け、, but not よく漬け、.
+  const isVerb = /(?:(?<!にんに)く|っくり)$/.test(before) && behind.startsWith("、");
+  const isBehindKana = word === "漬け" && MAY_BE_NOUN_IN_KANA.test(before) && !isVerb;
+  return ENDS_IN_NOUN.test(before) || isBehindKana ? rare : null;
+}
+
 /** Nothing but particles, a plural, or の and a word all in kanji. */
 const BEHIND_SUFFIX = /^(?:(?:[のにはもをへとで]|から|より)+|たち|の[\u4e00-\u9fff]+)$/;
 

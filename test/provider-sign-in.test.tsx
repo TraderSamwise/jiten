@@ -25,6 +25,8 @@ vi.mock("react-native", () => {
   return {
     View: Box,
     KeyboardAvoidingView: Box,
+    ScrollView: Box,
+    useWindowDimensions: () => ({ height: 800 }),
     TextInput: ({ accessibilityLabel, value, onChangeText }: any) => (
       <input
         aria-label={accessibilityLabel}
@@ -39,6 +41,9 @@ vi.mock("react-native", () => {
     },
   };
 });
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("react-native-svg", () => ({ default: () => null, Path: () => null }));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
 vi.mock("@/components/ui/text", () => ({

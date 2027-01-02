@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCloudAccess } from "@/lib/turso-token";
+import { sessionTokenOf } from "@/test/session-token";
 import { createTursoClient } from "./turso-client";
 
 const storage = vi.hoisted(() => new Map<string, string>());
@@ -61,8 +62,9 @@ vi.mock("@libsql/client/web", async (importOriginal) => {
   return { ...library, createClient };
 });
 
+const SESSION = sessionTokenOf("ann");
 async function open() {
-  const access = (refused?: string) => getCloudAccess("ann", async () => "session", "", refused);
+  const access = (refused?: string) => getCloudAccess("ann", async () => SESSION, "", refused);
   return createTursoClient(await access(), access);
 }
 const read = (client: Awaited<ReturnType<typeof open>>) =>
@@ -235,6 +237,41 @@ it("asks again at once if there was no connection to ask for a token", async () 
     getCloudAccess("ann", session, "", old),
   );
   await expect(read(client)).rejects.toThrow("Network request failed");
-  session.mockResolvedValue("session");
+  session.mockResolvedValue(SESSION);
   expect(await read(client)).toBe(1);
+});
+
+describe("with a session token of another account", () => {
+  const OTHER = sessionTokenOf("ben");
+  const allStored = () => [...storage];
+
+  it("asks the server for nothing", async () => {
+    storage.clear();
+    server.makes = ["of ben"];
+    await expect(getCloudAccess("ann", async () => OTHER, "")).rejects.toThrow("Another account");
+    expect(server.asked).toBe(0);
+    expect(allStored()).toEqual([]);
+  });
+
+  it("stores and uses nothing if that account signed in during the request", async () => {
+    const kept = allStored();
+    server.makes = ["new"];
+    const tokens = [SESSION, OTHER];
+    const access = getCloudAccess("ann", async () => tokens.shift()!, "", "stored");
+    await expect(access).rejects.toThrow("Another account");
+    expect(server.asked).toBe(1);
+    expect(allStored()).toEqual(kept);
+  });
+
+  it.each([
+    ["nobody is signed in", async () => null],
+    ["Clerk does not say who is signed in", () => Promise.reject(new Error("no such session"))],
+  ])("stores nothing if %s after the request", async (_, then) => {
+    const kept = allStored();
+    server.makes = ["new"];
+    const ask = vi.fn<() => Promise<string | null>>(then).mockResolvedValueOnce(SESSION);
+    const access = await getCloudAccess("ann", ask, "", "stored");
+    expect(access.jwt).toBe("new");
+    expect(allStored()).toEqual(kept);
+  });
 });

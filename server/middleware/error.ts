@@ -3,7 +3,6 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { ApiError } from "../../api/_shared/auth";
-import { OpenAiRefusedError } from "../../api/_shared/openai";
 import {
   GlobalQuotaExceededError,
   QuotaExceededError,
@@ -39,11 +38,8 @@ export function apiErrorResponse(err: unknown, c: Context) {
       err.status as ContentfulStatusCode,
     );
   }
-  if (err instanceof OpenAiRefusedError) {
-    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
-  }
   if (err instanceof ApiError) {
-    return c.json({ error: err.message }, err.status as ContentfulStatusCode);
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
   // Hono surfaces bad input (e.g. a malformed JSON body, which zValidator rejects
   // via c.req.json()) as an HTTPException — answer with the app's error shape and

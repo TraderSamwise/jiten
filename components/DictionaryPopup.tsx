@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { readingAsWritten } from "@tradersamwise/jiten-reader-core";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   useSharedValue,
@@ -12,35 +13,30 @@ import Animated, {
 } from "react-native-reanimated";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { useMenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
+import { AnnouncedText } from "@/components/ui/announced-text";
+import { useAnnouncement } from "@/hooks/useAnnouncement";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
+import { getEnglishGloss } from "@/lib/typing-utils";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
+import { SmallDictionaryLine, SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, ChevronLeft, ChevronRight, X } from "@/lib/icons";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useQuickBookmark } from "@/hooks/useQuickBookmark";
+import { useSmallDictionary } from "@/hooks/useSmallDictionary";
 import type { DictEntry, NameEntry } from "@/db/types";
 import {
   MAX_EXPLAINED_CHARACTERS,
   type ReaderSentenceExplanationState,
 } from "@/lib/reader-explain";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
-
-const NAME_TYPE_LABELS: Record<string, string> = {
-  surname: "Surname",
-  given: "Given name",
-  fem: "Female name",
-  masc: "Male name",
-  place: "Place",
-  station: "Station",
-  organization: "Organization",
-  company: "Company",
-  product: "Product",
-  person: "Person",
-  unclass: "Name",
-};
+import { formatNameTypes } from "@/lib/sense-tags";
+import { SignInButton } from "@/components/SignInButton";
+import { useIsSignedOut } from "@/lib/auth";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface DictionaryPopupProps {
   visible: boolean;
@@ -236,6 +232,25 @@ function renderMatchMeta(result: LookupResult, entry: DictEntry): React.ReactNod
   );
 }
 
+/** Spelled and read as the popup shows it, which goes by the page. */
+function spokenAs(entry: DictEntry, result: LookupResult | null): (string | null | undefined)[] {
+  if (result?.countReading) return [result.matchedText, result.countReading];
+  const kanji = displayKanjiForSurface(entry.kanji, result?.matchedText);
+  const kana = entry.kana.map(({ text }) => text);
+  return [kanji, readingAsWritten(kanji ?? "", kana)];
+}
+
+/** What a lookup found, for a screen reader: the popup comes up away from its focus. */
+function describePanel({ panelEntry, panelWordResult, panelIsNameResult }: PanelPayload): string {
+  const name = panelIsNameResult && panelWordResult?.nameMatches?.[0];
+  const parts = name
+    ? [name.kanji, name.kana, name.translation]
+    : panelEntry
+      ? [...spokenAs(panelEntry, panelWordResult), getEnglishGloss(panelEntry)]
+      : [];
+  return [...new Set(parts.filter(Boolean))].join(", ");
+}
+
 function LookupKindSwitch({
   variants,
   selectedIdx,
@@ -282,6 +297,20 @@ function LookupKindSwitch({
   );
 }
 
+function NothingFound({ message }: { message: string }) {
+  const small = useSmallDictionary();
+  // As one, since on the website a second announcement takes the place of the first. And once,
+  // though the text goes on changing with the download.
+  const [told] = useState(small ? `${message}. ${small.text}` : message);
+  useAnnouncement(told);
+  return (
+    <View className="py-8">
+      <Text className="text-center text-muted-foreground">{message}</Text>
+      <SmallDictionaryNote />
+    </View>
+  );
+}
+
 export function DictionaryPopup({
   visible,
   onClose,
@@ -293,6 +322,8 @@ export function DictionaryPopup({
   onPanelTopChange,
 }: DictionaryPopupProps) {
   const insets = useSafeAreaInsets();
+  const side = useSidePadding("list", "px-4");
+  const isSignedOut = useIsSignedOut();
   const router = useRouter();
   const [selection, setSelection] = useState<FlatLookupItem>({
     wordIdx: 0,
@@ -300,10 +331,13 @@ export function DictionaryPopup({
     entryIdx: 0,
   });
   const [highlightedWordIdx, setHighlightedWordIdx] = useState(0);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
-  const bookmarkRef = useRef<View>(null);
+  const menuButton = useMenuButton();
   const tabScrollRef = useRef<ScrollView>(null);
   const [mounted, setMounted] = useState(false);
+  // Asked before the first tap, so that the popup does not grow once it is open.
+  useSmallDictionary();
+  /** Until the book is opened again. */
+  const [isLineHidden, setIsLineHidden] = useState(false);
   const isSegmentTransitioningRef = useRef(false);
   const pendingResetFrameRef = useRef<number | null>(null);
   const pendingFinalizeFrameRef = useRef<number | null>(null);
@@ -382,6 +416,8 @@ export function DictionaryPopup({
   const total = centerPayload?.panelTotal ?? 0;
   const safeEntryIdx = centerPayload?.panelSafeEntryIdx ?? 0;
   const useSwipePager = Platform.OS !== "web" && pagerWidth > 0;
+
+  useAnnouncement(visible && hasResults && centerPayload && describePanel(centerPayload));
 
   const isBookmarked = useBookmarkStore((s) =>
     currentEntry ? s.bookmarkedIds.has(`e:${currentEntry.id}`) : false,
@@ -614,7 +650,8 @@ export function DictionaryPopup({
       }
     });
 
-  if (!mounted) return null;
+  // Closed, it is drawn once more without its results, and would tell that there are none.
+  if (!mounted || !visible) return null;
 
   function renderLookupPanel(
     payload: PanelPayload | null,
@@ -665,9 +702,7 @@ export function DictionaryPopup({
             <View className="mb-3 flex-row items-start gap-3">
               <View className="flex-1">
                 {panelWordResult.nameMatches!.slice(0, 1).map((name: NameEntry) => {
-                  const typeLabel = name.nameType
-                    ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                    : null;
+                  const typeLabel = formatNameTypes(name.nameType);
                   return (
                     <View key={name.id} className="flex-row items-center flex-wrap gap-2">
                       {name.kanji && (
@@ -694,11 +729,15 @@ export function DictionaryPopup({
               {lookupSwitch}
             </View>
             {panelWordResult.nameMatches!.map((name: NameEntry) => {
-              const typeLabel = name.nameType
-                ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                : null;
+              const typeLabel = formatNameTypes(name.nameType);
               return (
-                <View key={name.id} className="flex-row items-center flex-wrap gap-2 mb-2">
+                <Pressable
+                  key={name.id}
+                  className="flex-row items-center flex-wrap gap-2 mb-2"
+                  accessibilityRole="link"
+                  disabled={!options?.isActive}
+                  onPress={() => router.push(`/reader/name/${name.id}`)}
+                >
                   {name.kanji && (
                     <Text className="text-lg font-bold text-foreground">{name.kanji}</Text>
                   )}
@@ -719,7 +758,7 @@ export function DictionaryPopup({
                   {name.translation && (
                     <Text className="text-sm text-muted-foreground">{name.translation}</Text>
                   )}
-                </View>
+                </Pressable>
               );
             })}
           </ScrollView>
@@ -773,8 +812,18 @@ export function DictionaryPopup({
             <Text className="text-sm text-muted-foreground">Explaining selected text...</Text>
           </View>
         )}
-        {explanation.status === "error" && (
-          <Text className="mt-2 text-sm text-muted-foreground">{explanation.message}</Text>
+        {explanation.status === "error" && isSignedOut && (
+          <View className="mt-2 flex-row items-center gap-3">
+            <AnnouncedText className="flex-1 text-sm text-foreground">
+              Explanations are written by AI and need a free account.
+            </AnnouncedText>
+            <SignInButton />
+          </View>
+        )}
+        {explanation.status === "error" && !isSignedOut && (
+          <AnnouncedText className="mt-2 text-sm text-muted-foreground">
+            {explanation.message}
+          </AnnouncedText>
         )}
         {explanation.status === "ready" && (
           <ScrollView
@@ -850,7 +899,11 @@ export function DictionaryPopup({
 
     // Error state
     if (errorMessage && !explanationPanel) {
-      return <Text className="text-center text-muted-foreground py-8">{errorMessage}</Text>;
+      return (
+        <AnnouncedText className="text-center text-muted-foreground py-8">
+          {errorMessage}
+        </AnnouncedText>
+      );
     }
 
     // No results
@@ -859,15 +912,15 @@ export function DictionaryPopup({
         <>
           {explanationPanel}
           {errorMessage ? (
-            <Text className="text-center text-muted-foreground py-8">{errorMessage}</Text>
+            <AnnouncedText className="text-center text-muted-foreground py-8">
+              {errorMessage}
+            </AnnouncedText>
           ) : loading ? (
             <View className="items-center py-8">
               <ActivityIndicator size="large" />
             </View>
           ) : (
-            <Text className="text-center text-muted-foreground py-8">
-              {emptyLookupMessage(query)}
-            </Text>
+            <NothingFound key={query} message={emptyLookupMessage(query)} />
           )}
         </>
       );
@@ -928,15 +981,9 @@ export function DictionaryPopup({
           <View className="flex-row items-center gap-2">
             {!isNameResult && (
               <Pressable
-                ref={bookmarkRef}
-                onPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  quickBookmarkPress();
-                }}
-                onLongPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  handleLongPress();
-                }}
+                ref={menuButton.ref}
+                onPress={() => menuButton.measure(quickBookmarkPress)}
+                onLongPress={() => menuButton.measure(handleLongPress)}
                 accessibilityLabel="Bookmark"
                 selected={isBookmarked}
                 className="p-1"
@@ -1032,6 +1079,8 @@ export function DictionaryPopup({
                   (panelPayload, panelIdx) => (
                     <View
                       key={`panel-${panelIdx}`}
+                      // Those beside it are drawn for the swipe only.
+                      aria-hidden={panelIdx !== 1}
                       style={{
                         width: pagerWidth,
                         flex: 0,
@@ -1053,6 +1102,7 @@ export function DictionaryPopup({
             )}
             {useSwipePager && useStagingLayer && stagingWindow && (
               <View
+                aria-hidden
                 pointerEvents="none"
                 style={{
                   position: "absolute",
@@ -1091,6 +1141,7 @@ export function DictionaryPopup({
             )}
           </Animated.View>
         </GestureDetector>
+        {!isLineHidden && <SmallDictionaryLine onHide={() => setIsLineHidden(true)} />}
       </>
     );
   }
@@ -1134,8 +1185,8 @@ export function DictionaryPopup({
         ]}
       >
         <View
-          className="bg-background border-t border-border rounded-t-2xl px-4 pt-3"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          className="bg-background border-t border-border rounded-t-2xl pt-3"
+          style={{ paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: side }}
         >
           {renderContent()}
         </View>
@@ -1146,10 +1197,10 @@ export function DictionaryPopup({
           visible
           onClose={() => {
             dismissPopover();
-            setMenuButton(undefined);
+            menuButton.forget();
           }}
           entryId={currentEntry.id}
-          button={menuButton}
+          button={menuButton.button}
           onListToggled={onListToggled}
         />
       )}

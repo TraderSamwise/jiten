@@ -328,7 +328,7 @@ describe("saying when the next card arrives", () => {
   const line = (dueAt: string | null) => nextCardLine(dueAt, dueThrough, RESET_HOUR, now);
 
   it("says nothing when no card is waiting", () => {
-    expect(line(null)).toBe("Every crowned frame is scheduled.");
+    expect(line(null)).toBe("Every kanji from Learn is scheduled.");
   });
 
   it("counts the hours for a card still coming today", () => {
@@ -367,6 +367,6 @@ describe("saying when the next card arrives", () => {
   });
 
   it("falls back rather than printing an invalid date", () => {
-    expect(line("not a date")).toBe("Every crowned frame is scheduled.");
+    expect(line("not a date")).toBe("Every kanji from Learn is scheduled.");
   });
 });

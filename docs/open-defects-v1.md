@@ -85,14 +85,11 @@ since those are the ones that ship without a base DB bump. An OTA sent straight
 afterwards can reach devices before the DB does.
 
 **Fixed**: the poll waits until the base, extended and strokes versions all
-match the local manifest, and names the tier it is waiting for. The comparison
-is `scripts/dict-manifest-pending.mjs`, pinned by its test.
+match the local manifest, and names the tier it is waiting for. Since JTN-255
+`scripts/publish-dict.mjs` compares the files themselves, before the manifest goes up.
 
-**Also worth knowing**: the script uploads all six DB files with `--clobber`
-every time, roughly 580 MB, even when one changed. Before a publish it is worth
-comparing local file sizes against the published manifest to confirm nothing
-else has drifted locally — on 2026-10-01 only `dictionary-extended.db` differed
-and the other four matched byte counts exactly.
+The old script also uploaded every file each time. The new one leaves those with the
+version that is published, and refuses if such a file has drifted locally.
 
 ## 3. Lists are lazy, and the reader depends on them — **fixed**
 
@@ -109,10 +106,6 @@ Fixed by `lib/hydrate-user-stores.ts`, which loads both, called from that same
 effect and from `db/sync-provider.tsx` in place of its own copy of the pair.
 Pinned by `lib/hydrate-user-stores.test.ts` (prove-failed).
 
-**Still open, and the owner's call**: `highlightableLists` filters out the
-default list, and `useBookmarkStore.load` filters `l.is_default = 0`, so words
-saved only to the default list are never highlighted and nothing says why. The
-two filters agree with each other, so this is a deliberate design that has
-never been stated rather than a bug — but a user with one list, the default
-one, sees a highlighting setting that does nothing at all.
-Tracked as JTN-25.
+**Decided (JTN-25): the built-in lists stay unmarked.** `highlightableLists`
+and `useBookmarkStore.load` both leave them out, and a word can only be saved to
+a list of one's own. Who has no word in such a list is told so below the switch.

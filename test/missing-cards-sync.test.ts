@@ -12,6 +12,7 @@ import type { CourseFrame } from "@/lib/rtk-course";
 import { graduateFrames, lessonListId } from "@/lib/rtk-graduate";
 import { connect, createSyncServer } from "./sync-server";
 import { createTestDb } from "./test-db";
+import { courseOf } from "./course-file";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
@@ -381,16 +382,8 @@ describe("a kanji crowned on two devices", () => {
 
   /** The first node of the lesson is crowned: 1 and four more, but not 2 and 3. */
   const openCourse = ({ db }: Device) =>
-    addCrownedCards(db, dictionary, [{ unit: 1, node: 0, crown: 3 }] as CourseProgressRow[]);
-  const dictionary = {
-    getAllAsync: async () =>
-      ["1", "a", "b", "c", "d", "2", "3"].map((literal, i) => ({
-        literal,
-        heisig_index: i + 1,
-        heisig_keyword: "",
-        heisig_lesson: 1,
-      })),
-  } as unknown as Parameters<typeof addCrownedCards>[1];
+    addCrownedCards(db, frames, [{ unit: 1, node: 0, crown: 3 }] as CourseProgressRow[]);
+  const frames = courseOf(["1", "a", "b", "c", "d", "2", "3"]);
 
   it("gets the card it was crowned without, unless it was removed from the lesson", async () => {
     const device = await addLesson();

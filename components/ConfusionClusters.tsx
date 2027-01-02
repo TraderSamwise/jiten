@@ -3,7 +3,9 @@ import { View } from "react-native";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { ConfusionCluster } from "@/lib/practice-stats";
+import { spellingOf } from "@/lib/word-spelling";
 import type { DictEntry } from "@/db/types";
+import { describeCount } from "@/lib/describe-count";
 
 interface ConfusionClustersProps {
   clusters: ConfusionCluster[];
@@ -33,7 +35,7 @@ function getDisplay(
   if (kanjiLiteral) return kanjiLiteral;
   const entry = entries.get(entryId);
   if (entry) {
-    return entry.kanji[0]?.text || entry.kana[0]?.text || `#${entryId}`;
+    return spellingOf(entry).text || `#${entryId}`;
   }
   return `#${entryId}`;
 }
@@ -51,7 +53,11 @@ export function ConfusionClusters({
       {clusters.slice(0, 5).map((cluster, idx) => (
         <View key={idx} className="gap-2">
           <Text className="text-xs text-muted-foreground">
-            {cluster.entries.length} words · confused {cluster.totalConfusions}x
+            {describeCount(
+              cluster.entries.length,
+              cluster.entries.filter((entry) => entry.kanjiLiteral).length,
+            )}{" "}
+            · confused {cluster.totalConfusions}x
           </Text>
 
           {/* Word pills */}

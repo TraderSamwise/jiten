@@ -48,11 +48,15 @@ function showBookmarkNow({ key, listId, added }: BookmarkChange): boolean {
   if (held === added) return false;
 
   const lists = useListsStore.getState();
-  const before = lists.lists.find((list) => list.id === listId)?.entryCount;
+  const before = lists.lists.find((list) => list.id === listId);
 
   const step = added ? 1 : -1;
-  if (before !== undefined) {
-    lists.updateList(listId, { entryCount: Math.max(0, before + step) });
+  if (before?.entryCount !== undefined) {
+    const { entryCount, kanjiCount = 0 } = before;
+    lists.updateList(listId, {
+      entryCount: Math.max(0, entryCount + step),
+      kanjiCount: Math.max(0, kanjiCount + (key.startsWith("k:") ? step : 0)),
+    });
   }
   if (added) useBookmarkStore.getState().add(key, listId);
   else useBookmarkStore.getState().remove(key, listId);
@@ -232,15 +236,19 @@ async function countLists(db: UserDrizzle): Promise<void> {
   await readBetweenChanges(
     () =>
       db
-        .select({ listId: listEntries.listId, entryCount: count() })
+        .select({
+          listId: listEntries.listId,
+          entryCount: count(),
+          kanjiCount: count(listEntries.kanjiLiteral),
+        })
         .from(listEntries)
         .where(and(inArray(listEntries.listId, listIds), notDeleted(listEntries.deletedAt)))
         .groupBy(listEntries.listId),
     (rows) => {
       if (changesUnderWay.length > 0) return;
       for (const listId of listIds) {
-        const entryCount = rows.find((row) => row.listId === listId)?.entryCount ?? 0;
-        useListsStore.getState().updateList(listId, { entryCount });
+        const { entryCount = 0, kanjiCount = 0 } = rows.find((row) => row.listId === listId) ?? {};
+        useListsStore.getState().updateList(listId, { entryCount, kanjiCount });
         listsToCount.delete(listId);
       }
     },

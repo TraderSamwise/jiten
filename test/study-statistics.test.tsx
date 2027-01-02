@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   listId: undefined as string | undefined,
   lastSyncAt: null as string | null,
   /** Lookups in the dictionary, each waiting to be let through. */
-  lookups: [] as { ids: number[]; answer: () => void }[],
+  lookups: [] as { ids: number[]; answer: (has?: number[]) => void }[],
 }));
 
 vi.mock("react-native", async () => {
@@ -31,6 +31,7 @@ vi.mock("react-native", async () => {
         {children}
       </div>
     ),
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
@@ -75,7 +76,7 @@ vi.mock("@/db/search", () => ({
     new Promise((resolve) =>
       h.lookups.push({
         ids,
-        answer: () => resolve(ids.map((id) => ({ id, kanji: [], kana: [], senses: [] }))),
+        answer: (has = ids) => resolve(has.map((id) => ({ id, kanji: [], kana: [], senses: [] }))),
       }),
     ),
 }));
@@ -170,7 +171,7 @@ describe("the days of the due cards", () => {
     });
   });
 
-  it("have the new words of one day, and only under today", async () => {
+  it("leave the new words of one day to a row of their own", async () => {
     at("Europe/Berlin", "2026-05-14T09:00:00"); // a Thursday
     await db.runAsync("UPDATE lists SET flashcard_mode = 'srs', new_per_session = 4");
     for (let id = 1; id <= 30; id++)
@@ -178,13 +179,13 @@ describe("the days of the due cards", () => {
         `INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES (?, 'l', ?, '')`,
         [`e${id}`, id],
       );
-    expect(await days("srs")).toMatch(/^Today 4, Tomorrow, Saturday, .*[a-z+]$/);
+    expect(await days("srs")).toMatch(/^Today, Tomorrow, Saturday, .*\+, New today 4$/);
     cleanup();
     await dueAt("2026-05-14T12:00:00", "2026-05-15T12:00:00"); // of three words
     await db.runAsync("UPDATE srs_cards SET last_review = ?, elapsed_days = 0", [
       new Date().toISOString(),
     ]);
-    expect(await days("srs")).toMatch(/^Today 2, Tomorrow 2, Saturday, /);
+    expect(await days("srs")).toMatch(/^Today 1, Tomorrow 2, Saturday, .*\+, New today 1$/);
   });
 
   it("have a card finished today under tomorrow, as the session does", async () => {
@@ -259,7 +260,75 @@ describe("a page left open overnight", () => {
   });
 });
 
+it("a flagged word that the dictionary lacks is called so, and not by its number", async () => {
+  await db.runAsync(
+    "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 29, 'l', ?)",
+    [new Date().toISOString()],
+  );
+  const view = render(<MarkedForReviewScreen />);
+  await settle();
+  h.lookups.at(-1)!.answer([]);
+  await settle();
+  fireEvent.click(screen.getByText("Today").parentElement!.parentElement!); // the row
+  await settle();
+  expect(text()).toContain("Unknown wordIt is not in the dictionary on this device.");
+  expect(text()).not.toContain("#29");
+
+  // Another window has the dictionary as the next one comes.
+  h.dictDb = null;
+  await db.runAsync(
+    "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('n', 30, 'l', ?)",
+    [new Date().toISOString()],
+  );
+  view.rerender(<MarkedForReviewScreen />);
+  await settle();
+  expect(text()).toContain("…");
+  expect(text().split("Unknown word")).toHaveLength(2);
+});
+
 describe("the statistics screen", () => {
+  it("has what was right after help in no percentage, and says so for the day", async () => {
+    vi.setSystemTime(new Date("2026-05-14T20:00:00"));
+    const store = async (id: string, session: string, correct: number, assisted: number) =>
+      db.runAsync(
+        `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, assisted, session_id, reviewed_at)
+         VALUES (?, 1, 'l', 'typing_game', ?, ?, ?, ?)`,
+        [id, correct, assisted, session, new Date().toISOString()],
+      );
+    const summarise = (session: string, mode: string, total: number, right: number) =>
+      db.runAsync(
+        `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count)
+         VALUES (?, ?, 'l', ?, ?, 5000, ?, ?)`,
+        [session, session, mode, new Date().toISOString(), total, right],
+      );
+    const openToday = async () => {
+      fireEvent.click(screen.getByText("reviews"));
+      await settle();
+      for (const lookup of h.lookups.splice(0)) lookup.answer();
+      await settle();
+    };
+    await store("a", "helped", 1, 1);
+    await summarise("helped", "typing_game", 0, 0);
+    render(<StatsScreen />);
+    await settle();
+    expect(text()).toContain("Today1reviews—accuracy");
+    expect(text()).toContain("Typing—5s");
+    await openToday();
+    expect(text()).toMatch(/1 review · .*1 with help/);
+    cleanup();
+
+    await store("b", "mixed", 1, 1);
+    await store("c", "mixed", 1, 0);
+    await summarise("mixed", "connect_game", 2, 1);
+    render(<StatsScreen />);
+    await settle();
+    expect(text()).toContain("Today3reviews100%accuracy");
+    expect(text()).toContain("Connect100%5s");
+    await openToday();
+    expect(text()).toContain("3 reviews · 100%");
+    expect(text()).toContain("1/1 (100%) · 1 with help");
+  });
+
   const answered = (entryId: number, daysAgo: number) =>
     db.runAsync(
       `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, reviewed_at)
@@ -289,6 +358,26 @@ describe("the statistics screen", () => {
     fireEvent.click(screen.getByText("reviews"));
     await settle();
   }
+
+  it("shows a day that was studied on another device, and where its words are", async () => {
+    at("Asia/Tokyo", "2026-05-14T12:00:00");
+    await answered(111, 0);
+    const before = Date.parse("2026-05-14T01:00:00.000Z") / 1000;
+    await db.runAsync(
+      `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at,
+         duration_ms, total_items, correct_count, days)
+       VALUES ('s', 's', 'l', 'typing_game', '2026-05-14T01:00:00.000Z', 60000, 3, 2, ?)`,
+      [JSON.stringify([[360, before, before + 60, 4, 2, 1, 50_000]])],
+    );
+    await openToday();
+    for (const lookup of h.lookups.splice(0)) await act(async () => lookup.answer());
+    await settle();
+    expect(text()).toContain("Today5reviews75%accuracy");
+    expect(text()).toContain("5 reviews · 75%");
+    expect(text()).toContain("2/3 (67%) · 1 with help");
+    expect(text()).toContain("Studied on another device, where you can see the words.");
+    expect(text()).toContain("word111");
+  });
 
   it("names the words of the day it shows, whichever lookup is done last", async () => {
     at("Asia/Tokyo", "2026-05-14T12:00:00");

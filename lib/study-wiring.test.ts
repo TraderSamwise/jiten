@@ -49,7 +49,7 @@ describe("the study screen loads its pools through the tested module", () => {
     expect(CODE).toMatch(/newCap\s*=\s*resolveNewPerSession\(/);
     expect(CODE).toContain("SELECT new_per_session FROM lists WHERE id = ?");
     // The ephemeral exemption is the only unlimited path.
-    expect(CODE).toMatch(/isEphemeralListId\(listId\)/);
+    expect(CODE).toMatch(/if \(!isEphemeralListId\(id\)\)/);
   });
 
   it("passes both the cap and what is left of it", () => {

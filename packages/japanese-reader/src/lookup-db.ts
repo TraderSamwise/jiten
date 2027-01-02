@@ -4,6 +4,7 @@ import type { ReaderSqlDb } from "./backend";
 import { normalizeDigitsToKanji } from "./numerals";
 import { isKanjiNumeralRun } from "./numerals";
 import { hasNameFreqColumn } from "./ext-columns";
+import { readingsOfPlaces } from "./place-names";
 import { fullSpelling } from "./short-okurigana";
 import type {
   ReaderDictEntry,
@@ -26,6 +27,7 @@ interface RawEntryRow {
   id: number;
   common: number;
   jlpt_level: number | null;
+  frequency?: number | null;
 }
 
 interface RawKanjiRow {
@@ -111,13 +113,13 @@ function parseStringArray(raw: string | null): string[] {
 
 function assembleEntries(
   entryIds: number[],
+  entryRows: RawEntryRow[],
   kanjiRows: RawKanjiRow[],
   kanaRows: RawKanaRow[],
   senseRows: RawSenseRow[],
   pitchRows: RawPitchRow[],
-  commonMap: Map<number, boolean>,
-  jlptMap: Map<number, number | null>,
 ): ReaderDictEntry[] {
+  const entryMap = new Map(entryRows.map((row) => [row.id, row]));
   const kanjiMap = new Map<number, ReaderDictKanji[]>();
   for (const row of kanjiRows) {
     const arr = kanjiMap.get(row.entry_id) ?? [];
@@ -159,8 +161,9 @@ function assembleEntries(
 
   return entryIds.map((id) => ({
     id,
-    common: commonMap.get(id) ?? false,
-    jlptLevel: jlptMap.get(id) ?? null,
+    common: !!entryMap.get(id)?.common,
+    jlptLevel: entryMap.get(id)?.jlpt_level ?? null,
+    frequency: entryMap.get(id)?.frequency ?? null,
     kanji: kanjiMap.get(id) ?? [],
     kana: kanaMap.get(id) ?? [],
     senses: senseMap.get(id) ?? [],
@@ -173,10 +176,8 @@ async function getEntries(db: ReaderSqlDb, entryIds: number[]): Promise<ReaderDi
 
   const placeholders = entryIds.map(() => "?").join(",");
   const [entryRows, kanjiRows, kanaRows, senseRows, pitchRows] = await Promise.all([
-    db.getAllAsync<RawEntryRow>(
-      `SELECT id, common, jlpt_level FROM entries WHERE id IN (${placeholders})`,
-      entryIds,
-    ),
+    // The whole row, as the dictionary on a phone can be one without `frequency`.
+    db.getAllAsync<RawEntryRow>(`SELECT * FROM entries WHERE id IN (${placeholders})`, entryIds),
     db.getAllAsync<RawKanjiRow>(
       `SELECT entry_id, text, common, tags FROM kanji WHERE entry_id IN (${placeholders})`,
       entryIds,
@@ -195,14 +196,7 @@ async function getEntries(db: ReaderSqlDb, entryIds: number[]): Promise<ReaderDi
     ),
   ]);
 
-  const commonMap = new Map<number, boolean>();
-  const jlptMap = new Map<number, number | null>();
-  for (const row of entryRows) {
-    commonMap.set(row.id, !!row.common);
-    jlptMap.set(row.id, row.jlpt_level);
-  }
-
-  return assembleEntries(entryIds, kanjiRows, kanaRows, senseRows, pitchRows, commonMap, jlptMap);
+  return assembleEntries(entryIds, entryRows, kanjiRows, kanaRows, senseRows, pitchRows);
 }
 
 /**
@@ -376,7 +370,7 @@ export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<Re
        LIMIT 20`,
       [text, text, hiragana],
     );
-    return rows.map((row) => ({
+    const names: ReaderNameEntry[] = rows.map((row) => ({
       id: row.id,
       kanji: row.kanji,
       kana: row.kana,
@@ -384,6 +378,10 @@ export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<Re
       translation: row.translation,
       freq: row.name_freq ?? null,
     }));
+    const place = (await readingsOfPlaces(db, new Map([[text, names]]))).get(text);
+    const asPlace = names.find(({ kana }) => kana === place);
+    if (!asPlace) return names;
+    return [{ ...asPlace, isPlace: true }, ...names.filter((name) => name !== asPlace)];
   } catch {
     return [];
   }

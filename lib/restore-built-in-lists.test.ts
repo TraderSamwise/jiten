@@ -6,7 +6,8 @@ import { deleteSelectedData } from "@/db/sync-helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb, withStatements } from "@/test/test-db";
-import { attemptBackup, importBackup } from "./data-backup";
+import { importBackup } from "./data-backup";
+import { attemptBackup } from "@/test/backup";
 import { dropDoubledWords } from "./doubled-words";
 import { graduateFrames } from "./rtk-graduate";
 import { makeDefaultListId, seedDefaultListsIfNeeded } from "./seed-default-lists";
@@ -205,7 +206,8 @@ describe.each([
       await expect(importBackup(cutOff, file)).rejects.toThrow("Null connection");
       expect(await everything(here)).toEqual(before);
       await restore(here, JSON.parse(file).tables);
-      expect(await words(here)).toEqual(KANJI);
+      // The place is that of the file, so its words come first.
+      expect(await words(here)).toEqual([...KANJI.slice(2), ...KANJI.slice(0, 2)]);
     });
   });
 

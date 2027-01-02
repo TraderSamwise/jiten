@@ -1,15 +1,17 @@
 import { state } from "./state";
-import { clearHighlight, applyHighlight } from "./highlight";
+import { endDrag } from "./drag";
+import { applyHighlight, clearHighlight, moveTextPositions } from "./highlight";
 import { absoluteToChar, getAbsRangeBounds } from "./text";
 import {
   holdPlace,
   layOutOnNextFrame,
   paginate,
+  addBehindPage,
   goToPage,
   replaceOffscreenContent,
-  setLoadedEnd,
   prependBackSlice,
-  reportEndArrived,
+  postSliceReport,
+  reportArrival,
   repeatTurns,
   expandPageForHighlight,
   contractPageForHighlight,
@@ -106,12 +108,30 @@ export function setupMessageListener(): void {
       } else if (msg.type === "clearHighlight") {
         clearHighlight();
       } else if (msg.type === "setNextContent") {
-        replaceOffscreenContent(msg.replaceFromChar - state.sliceCharOffset, msg.html);
+        const goesOn = msg.replaceFromChar === state.loadedEndChar;
+        state.pieceStarts = state.pieceStarts.filter((start) => start < msg.replaceFromChar);
+        state.pieceStarts.push(msg.replaceFromChar);
+        // First, as the button for the next page goes by it.
         state.loadedEndChar = msg.loadedEndChar;
-        reportEndArrived();
+        addBehindPage("next", () => {
+          // By no count of characters where nothing has to go.
+          replaceOffscreenContent(
+            goesOn ? null : msg.replaceFromChar - state.sliceCharOffset,
+            msg.html,
+          );
+          reportArrival();
+        });
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {
-        prependBackSlice(msg.html, msg.charCount);
+        // What it goes before was let go of meanwhile, which RN is yet to hear.
+        if (msg.endChar !== state.sliceCharOffset) {
+          postSliceReport({ type: "backPrefetchDone" });
+          return;
+        }
+        addBehindPage("previous", () => {
+          moveTextPositions(prependBackSlice(msg.html, msg.charCount) - msg.charCount);
+          state.pieceStarts.unshift(state.sliceCharOffset);
+        });
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
         const held = holdPlace();
@@ -122,9 +142,12 @@ export function setupMessageListener(): void {
         const temp = document.createElement("div");
         temp.innerHTML = msg.html;
         while (temp.firstChild) state.pageEl!.appendChild(temp.firstChild);
+        // What is between two starts is not counted as a selection is, which leaves out brackets.
+        if (msg.sliceCharOffset !== state.sliceCharOffset) endDrag();
         state.sliceId = msg.sliceId;
         state.sliceCharOffset = msg.sliceCharOffset;
-        setLoadedEnd(msg.loadedEndChar);
+        state.pieceStarts = [msg.sliceCharOffset];
+        state.loadedEndChar = msg.loadedEndChar;
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
         resetBookmarkHighlightState();

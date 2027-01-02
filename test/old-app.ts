@@ -5,6 +5,9 @@ import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 
 type Row = Record<string, any>;
 
+/** What was added later is unknown to it. */
+const isKnown = ({ name }: { name: string }) => name !== "built_in_lists";
+
 /**
  * How builds before the compare sync, for tests that need one beside this build:
  * rows dated after the last sync, in both directions, and what is pushed replaces
@@ -26,7 +29,7 @@ export async function oldSync(db: WrappedUserDb, turso: Client): Promise<void> {
     return String((await turso.execute(sql)).rows[0]?.value ?? "0");
   };
   const tables = await Promise.all(
-    [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES].map(async (table) => {
+    [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES].filter(isKnown).map(async (table) => {
       const skip = "excludeCols" in table ? (table.excludeCols as readonly string[]) : [];
       const all = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table.name})`);
       const cols = all.map((column) => column.name).filter((name) => !skip.includes(name));

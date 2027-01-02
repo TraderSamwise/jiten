@@ -10,4 +10,5 @@ export {
   hasInstalledExtendedDb,
   downloadExtendedDb,
   setExtendedVersion,
+  openExtendedDb,
 } from "./dict-download";

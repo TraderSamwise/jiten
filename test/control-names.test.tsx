@@ -2,11 +2,29 @@
 
 /** Everything that can be pressed or typed into says what it is, on every main page. */
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage, pressKey, settle, type UserDb } from "./real-pages";
+import {
+  closePage,
+  openDatabases,
+  openPage,
+  pressKey,
+  settle,
+  visited,
+  tapPercentage,
+  type UserDb,
+} from "./real-pages";
 
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+let heardAloud: (words: string) => void;
+vi.mock("@/lib/voice-recognition", () => ({
+  useVoiceRecognition: ({ onResult }: { onResult: (words: string) => void }) => {
+    heardAloud = onResult;
+    return { isListening: true };
+  },
+  isVoiceRecognitionAvailable: () => true,
+  requestVoicePermissions: async () => true,
+}));
 const batch = vi.hoisted(() => {
   const round = {
     entry: { id: 1 },
@@ -66,6 +84,8 @@ import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { ErrorScreen } from "@/components/ErrorScreen";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { NameDetail } from "@/components/NameDetail";
+import { StudyProgressBar } from "@/components/ProgressBar";
 import { WordDetail } from "@/components/WordDetail";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useFlagsStore } from "@/stores/flags";
@@ -133,6 +153,7 @@ describe("every control has a name", () => {
   it.each<[string, React.ReactElement, Record<string, string>, ...string[]]>([
     ["the header of the dictionary", <Header key="" />, {}],
     ["a word", <WordDetail key="" entryId={1} />, {}],
+    ["a name", <NameDetail key="" nameId={1} />, {}],
     ["a kanji", <KanjiDetail key="" literal="猫" />, {}, "Components", "Edit keyword: none"],
     ["the lists", <ListsScreen key="" />, {}, "New List"],
     ["a list", <ListScreen key="" />, { id: "l" }, "List menu"],
@@ -187,6 +208,21 @@ describe("every control has a name", () => {
     expect(nameless()).toEqual([]);
   });
 
+  it("on a name, which the search opens, and which leads to its kanji and to others", async () => {
+    useSearchStore.setState({ searchMode: "names", query: "たなか" });
+    await openPage(<DictionaryScreen />);
+    await settle(400);
+    visited();
+    fireEvent.click(screen.getAllByText("田中")[0]);
+    expect(visited()).toEqual(["/dictionary/name/1"]);
+    closePage();
+    await openPage(<NameDetail nameId={1} />);
+    for (const name of ["田", /^でんちゅう/, "田仲"])
+      fireEvent.click(screen.getByRole("link", { name }));
+    const kanji = `/dictionary/kanji/${encodeURIComponent("田")}`;
+    expect(visited()).toEqual([kanji, "/dictionary/name/2", "/dictionary/name/3"]);
+  });
+
   it("on a word that was looked up in a book", async () => {
     const entry = (id: number) => ({
       id,
@@ -200,9 +236,141 @@ describe("every control has a name", () => {
     const word = { entries: [entry(1), entry(2)], matchedText: "猫", deinflectReasons: [] };
     await openPage(<DictionaryPopup visible onClose={() => {}} results={[word]} />);
     expect(nameless()).toEqual([]);
+    expect(document.querySelector("[aria-live]")!.textContent).toBe("猫, ねこ");
     const [previous, next] = ["Previous entry", "Next entry"].map(button);
     expect([previous.disabled, next.disabled]).toEqual([true, false]);
   });
+
+  it("on a name that was looked up in a book, which leads to its page", async () => {
+    const name = {
+      kanji: "田中",
+      kana: "たなか",
+      nameType: "surname,place",
+      translation: "Tanaka",
+    };
+    const nameMatches = [1, 2].map((id) => ({ ...name, id }));
+    const found = { entries: [], nameMatches, matchedText: "田中", deinflectReasons: [] };
+    await openPage(<DictionaryPopup visible onClose={() => {}} results={[found]} />);
+    expect(nameless()).toEqual([]);
+    visited();
+    fireEvent.click(screen.getAllByRole("link", { name: /Tanaka/ })[1]);
+    expect(visited()).toEqual(["/reader/name/2"]);
+  });
+});
+
+describe("a tapped word is told", () => {
+  const told = () => document.querySelector("[aria-live]")!.textContent;
+  const form = (text: string) => ({ text, common: true, tags: [], romaji: null });
+  const see = {
+    id: 1,
+    common: true,
+    jlptLevel: null,
+    kanji: [form("見る"), form("観る")],
+    kana: [form("みる")],
+    senses: [],
+    pitchAccents: [],
+  };
+  const popup = (visible: boolean, results: object[]) => (
+    <DictionaryPopup
+      visible={visible}
+      onClose={() => {}}
+      query="観る"
+      results={results as React.ComponentProps<typeof DictionaryPopup>["results"]}
+    />
+  );
+
+  it("as the page has it, and closing it says nothing", async () => {
+    const found = [{ entries: [see], matchedText: "観る", deinflectReasons: [] }];
+    const { rerender } = render(popup(true, found));
+    await settle();
+    expect(told()).toBe("観る, みる");
+    rerender(popup(false, []));
+    await settle();
+    expect(told()).toBe("観る, みる");
+  });
+
+  it("with the reading of a count", async () => {
+    const count = { matchedText: "18歳", countReading: "じゅうはっさい", deinflectReasons: [] };
+    render(popup(true, [{ ...count, entries: [see] }]));
+    await settle();
+    expect(told()).toBe("18歳, じゅうはっさい");
+  });
+});
+
+it("the slider of a book has a name and a value, and the keys move it", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  await tapPercentage();
+  const slider = screen.getByRole("slider", { name: "Place in the book" });
+  expect(document.activeElement).toBe(slider);
+  const at = () => Number(slider.getAttribute("aria-valuenow"));
+  const start = at();
+  fireEvent.keyDown(slider, { key: "ArrowLeft" });
+  fireEvent.keyDown(slider, { key: "ArrowLeft" });
+  fireEvent.keyDown(slider, { key: "ArrowRight" });
+  expect(at()).toBe(start + 5);
+  expect(slider.getAttribute("aria-valuetext")).toBe(`${start + 5}%`);
+  for (const [key, place] of [
+    ["End", 100],
+    ["ArrowUp", 100],
+    ["ArrowDown", 95],
+    ["Home", 0],
+  ] as const) {
+    fireEvent.keyDown(slider, { key });
+    expect(at()).toBe(place);
+  }
+});
+
+it.each(["Enter", "Escape"])("%s closes the slider and goes back to the book", async (key) => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  await tapPercentage();
+  const slider = screen.getByRole("slider");
+  // Held down since it opened the slider, Enter says nothing about it.
+  if (key === "Enter") {
+    fireEvent.keyDown(slider, { key, repeat: true });
+    expect(screen.queryByRole("slider")).toBe(slider);
+  }
+  // The browser would give the rest of the key to the button in the book that opens the slider.
+  expect(fireEvent.keyDown(slider, { key })).toBe(false);
+  await settle();
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(document.activeElement).toBe(document.querySelector("article"));
+});
+
+it("the progress of a list is told", async () => {
+  await openPage(<StudyProgressBar learned={12} learning={30} total={100} />);
+  expect(screen.getByRole("img", { name: "12 learned, 30 learning, 58 new" })).toBeTruthy();
+});
+
+it("a lookup without a result is told", async () => {
+  await openPage(<DictionaryPopup visible onClose={() => {}} results={[]} query="ぬぬ" />);
+  expect(document.querySelector("[aria-live]")!.textContent).toBe("No results for 「ぬぬ」");
+});
+
+it("the page of a book is not read out behind its settings", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  const isHidden = () => !!document.querySelector("article")!.closest("[aria-hidden=true]");
+  expect(isHidden()).toBe(false);
+  fireEvent.click(button("Reader settings"));
+  await settle();
+  expect(isHidden()).toBe(true);
+});
+
+it("the settings of a book take the focus and give it back, and the book keeps its size", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  const room = () => screen.getByTestId("header-room").outerHTML;
+  const withBook = room();
+  // A usual space has no height in a browser, and large text would be higher than this.
+  expect(screen.getByTestId("header-room").textContent).toBe("\u00A0");
+  for (const close of ["Cancel", "Save"]) {
+    fireEvent.click(button("Reader settings"));
+    await settle();
+    expect(document.activeElement!.textContent).toBe("Reader Settings");
+    // No browser lays this out here: both headers have the same thing that says how high they are.
+    expect(room()).toBe(withBook);
+    fireEvent.click(button(close));
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector("article"));
+  }
 });
 
 it("the button for the search mode names the mode", async () => {
@@ -269,8 +437,43 @@ it("the rating that Enter gives keeps its name, and the typed answer is told", a
   fireEvent.change(reading, { target: { value: "neko" } });
   await settle(100);
   expect(button("Pass").textContent).toBe("Pass \u21B5");
-  expect(document.querySelector("[aria-live]")!.textContent).toBe("Right");
+  expect(document.querySelector("[aria-live]")!.textContent).toBe("Right. 猫, ねこ, cat.");
   expect(button("Fail")).toBeTruthy();
+});
+
+it("the answer of a card is told as it turns, and not before or on the way back", async () => {
+  await db.runAsync("UPDATE lists SET configured = 1");
+  await db.runAsync("DELETE FROM list_entries WHERE entry_id <> 1");
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, LIST);
+  await settle(100);
+  const region = document.querySelector("[aria-live]")!;
+  region.replaceChildren();
+  await pressKey(button("Show answer"), " ");
+  expect(region.textContent).toBe("猫, ねこ, cat");
+  await pressKey(button("Show question"), " ");
+  expect(region.textContent).toBe("");
+});
+
+it("an answer that is said aloud is told, and is gone with another card", async () => {
+  await db.runAsync("UPDATE lists SET configured = 1, voice_mode = 1");
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, LIST);
+  await settle(100);
+  const region = document.querySelector("[aria-live]")!;
+  region.replaceChildren();
+  act(() => heardAloud("ねこ"));
+  await settle(100);
+  expect(region.textContent).toBe("Right. 猫, ねこ, cat.");
+  fireEvent.click(button("Pass"));
+  await settle(400);
+  expect(region.textContent).toBe("");
+  // Turned, and left for the one before without a rating.
+  await pressKey(button("Show answer"), " ");
+  expect(region.textContent).toContain(", ");
+  fireEvent.click(button("Previous card"));
+  await settle(400);
+  expect(region.textContent).toBe("");
 });
 
 describe("a game does not tell the reading before it shows", () => {

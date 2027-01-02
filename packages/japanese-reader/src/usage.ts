@@ -1,5 +1,6 @@
 import { ANY_TYPE_MASK } from "./deinflect";
-import { fullSpelling, isByFullSpelling } from "./short-okurigana";
+import { fullSpelling, isByFullSpelling, isNounBeforeSuru } from "./short-okurigana";
+import type { ReaderDictSense } from "./types";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
@@ -13,6 +14,7 @@ const NOUN = /^(n|n-suf|n-pref|pn|num|adj-na|adj-no)$/;
 interface UsedWord {
   common: boolean;
   jlptLevel: number | null;
+  frequency?: number | null;
   kanji: readonly { text: string; common: boolean }[];
   senses: readonly { partOfSpeech?: readonly string[] | null; misc?: string | null }[];
 }
@@ -63,6 +65,57 @@ function fitOf(entry: UsedWord, word: string): number {
 /** Where a rare word that is spelled alike comes first in the dictionary: 夏中 is also げちゅう, of monks. */
 export const USUAL_READING: ReadonlyMap<string, string> = new Map([["夏中", "なつじゅう"]]);
 
+/** 弾き is mostly ひき and 弾ける ひける, "can play". 辛く is つらく as often as からく. */
+const BY_HAND: ReadonlyMap<string, boolean> = new Map([
+  ["弾き", true],
+  ["弾ける", true],
+  ["辛く", false],
+]);
+/** What is no word by itself in the prose of today, or an adverb that hardly anybody writes so: 越え ごえ, 降って くだって. */
+const GIVES_WAY = /^(?:(?:n-)?(?:suf|pref)|adv|conj|adj-(?:shiku|ku|pn)|v[24].*)$/;
+
+/**
+ * Whether `entry`, listed as `word` and not common, gives way to a common word that has `word` as a form: 越え ごえ to
+ * 越える, 正しく まさしく to 正しい, and 若く しく, which is 如く, to 若い. A noun stays, 千切り せんぎり, and so does a verb in its own
+ * spelling, 陥れる, or one that only looks like "can", 捻れる ねじれる.
+ */
+export function givesWayToForm(entry: UsedWord, word: string): boolean {
+  if (entry.common) return false;
+  const byHand = BY_HAND.get(word);
+  if (byHand !== undefined) return byHand;
+  if (GIVES_WAY.test(entry.senses[0]?.partOfSpeech?.[0] ?? "")) return true;
+  if (!isVerbOrAdjective(entry) || /[えけげせてねべめれ]る$/.test(word)) return false;
+  return entry.kanji[0]?.text !== word && !isCommonSpelling(entry, word);
+}
+
+/**
+ * Where a tap keeps the order of the dictionary and does not go by the reading over the word. That is one step of a
+ * JLPT level or two away from the other here, and in sentences it loses or either is right: 市場へ買物に is いちば.
+ * And 一一 is eleven, and not 一々.
+ */
+const KEEPS_ORDER: ReadonlySet<string> = new Set([
+  "故郷",
+  "寒気",
+  "何分",
+  "何方",
+  "相対",
+  "市場",
+  "一一",
+]);
+
+/**
+ * How common a word is, on the scale of the JLPT levels. For a word in kana it is the word's frequency, if the
+ * dictionary has that: 漢字 is N5 and 感じ N3, and かんじ is mostly 感じ. In kanji the furigana asks the level too,
+ * and the two have to agree.
+ */
+function commonness(entry: UsedWord, word: string): number {
+  return hasFrequency(entry, word) ? entry.frequency! / 100 : (entry.jlptLevel ?? 0);
+}
+
+function hasFrequency({ frequency }: UsedWord, word: string): boolean {
+  return frequency != null && !KANJI.test(word);
+}
+
 /** Evidence of how likely a page means a word, the strongest first. */
 export type Usage = readonly number[];
 
@@ -79,7 +132,7 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
     Number(entry.common),
     fitOf(entry, word),
     Number(KANJI.test(word) && entry.kanji[0]?.text === word),
-    Math.floor((entry.jlptLevel ?? 0) / 2),
+    hasFrequency(entry, word) ? commonness(entry, word) : Math.floor((entry.jlptLevel ?? 0) / 2),
     entry.senses.length,
   ];
 }
@@ -100,8 +153,8 @@ function nounInKanaUsage(entry: UsedWord, word: string, hasSuru: boolean): Usage
   if (word.length === 1 || KANJI.test(word) || !spelling || isVerbOrAdjective(entry)) return null;
   const tags = entry.senses[0]?.partOfSpeech;
   if (!tags?.some((tag) => NOUN.test(tag))) return null;
-  const level = RARER_THAN_LISTED.has(spelling.text) ? 0 : (entry.jlptLevel ?? 0);
-  return [Number(hasSuru && tags.includes("vs")), level];
+  const isMislisted = !hasFrequency(entry, word) && RARER_THAN_LISTED.has(spelling.text);
+  return [Number(hasSuru && tags.includes("vs")), isMislisted ? 0 : commonness(entry, word)];
 }
 
 /**
@@ -110,7 +163,7 @@ function nounInKanaUsage(entry: UsedWord, word: string, hasSuru: boolean): Usage
  */
 export function usageOfForm(entry: UsedWord, word: string): Usage | null {
   if (!isVerbOrAdjective(entry)) return null;
-  return [Number(entry.common), fitOf(entry, word), entry.jlptLevel ?? 0, entry.senses.length];
+  return [Number(entry.common), fitOf(entry, word), commonness(entry, word), entry.senses.length];
 }
 
 /** Whether an entry is first an affix, a counter or an expression, no word by itself. */
@@ -138,8 +191,8 @@ function isCommonSpelling({ kanji }: UsedWord, word: string): boolean {
 
 /**
  * How likely the furigana over `word`, a common noun in kanji, is the reading of `entry`: へた and
- * not したて for 下手. Only for readings: a tap shows both words, and keeps their order, except for
- * a lone kanji. Null for what inflects. The level counts step by step here: 出来 でき is N3 and しゅったい N2.
+ * not したて for 下手. A tap shows both words, and asks it which is first. Null for what inflects.
+ * The level counts step by step here: 出来 でき is N3 and しゅったい N2.
  */
 export function nounReadingUsage(entry: UsedWord, word: string): Usage | null {
   if (!entry.common || !KANJI.test(word) || isVerbOrAdjective(entry)) return null;
@@ -176,6 +229,25 @@ export function ownsKanji(entry: UsedWord, kanji: string): boolean {
 export interface ReadWord extends UsedWord {
   id: number;
   kana: readonly { text: string }[];
+}
+
+/** Whether the entries of `verb`, 指示す, are hardly ever spelled so, and `noun`, 指示, is a common one that takes する. */
+export function isRatherNoun(
+  verb: string,
+  verbs: readonly Omit<ReadWord, "id">[],
+  noun: string,
+  nouns: readonly Omit<ReadWord, "id">[],
+): boolean {
+  const spelled = (entry: Omit<ReadWord, "id">, word: string) => ({
+    kana: entry.kana[0]?.text ?? "",
+    common: entry.common,
+    isUsual: isCommonWordFor(entry, word) || entry.kanji[0]?.text === word,
+  });
+  return nouns.some(
+    (entry) =>
+      entry.senses.some(({ partOfSpeech }) => partOfSpeech?.some((tag) => tag.startsWith("vs"))) &&
+      verbs.every((each) => isNounBeforeSuru(spelled(each, verb), spelled(entry, noun))),
+  );
 }
 
 /**
@@ -335,6 +407,23 @@ function tradePlaces<T>(
   return ordered;
 }
 
+/** `sorted` with the noun first that the furigana over `word` reads, とおり and not どおり, if none scores higher. */
+function asOnPage<T extends UsedWord>(
+  sorted: readonly T[],
+  word: string,
+  score: (entry: T) => number,
+): T[] {
+  const [first] = sorted;
+  let likeliest = first;
+  for (const entry of sorted) {
+    if (score(entry) !== score(first)) continue;
+    const usage = nounReadingUsage(entry, word);
+    const best = nounReadingUsage(likeliest, word);
+    if (usage && best && compareUsage(usage, best) > 0) likeliest = entry;
+  }
+  return likeliest === first ? [...sorted] : [likeliest, ...sorted.filter((e) => e !== likeliest)];
+}
+
 /**
  * `entries` by `score`, and by use where that is equal: 居る before 要る, and in kana 今日 before 京. There a verb also
  * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る. What a short
@@ -345,6 +434,7 @@ export function sortByScoreAndUse<T extends UsedWord>(
   word: string,
   score: (entry: T) => number,
   hasSuru = false,
+  isBehindNumber = false,
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
   const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
@@ -352,17 +442,23 @@ export function sortByScoreAndUse<T extends UsedWord>(
     const isMeant = (entry: T) => isByFullSpelling(word, entry.kanji);
     return [...verbsByUse.filter(isMeant), ...verbsByUse.filter((entry) => !isMeant(entry))];
   }
-  if (KANJI.test(word)) return verbsByUse;
+  if (KANJI.test(word)) {
+    // Before する it can be the other, 心中する しんじゅうする, and behind a number, 三人前 にんまえ.
+    const mayBeOther = hasSuru || isBehindNumber || KEEPS_ORDER.has(word);
+    // A lone kanji has `wordOfLoneKanji`.
+    const keepsOrder = mayBeOther || [...word].length === 1;
+    return keepsOrder ? verbsByUse : asOnPage(verbsByUse, word, score);
+  }
   const byUse = tradePlaces(verbsByUse, score, (entry) => nounInKanaUsage(entry, word, hasSuru));
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
     if (isVerbOrAdjective(entry)) continue;
-    const level = Math.max(entry.jlptLevel ?? 0, easiestNoun.get(score(entry)) ?? 0);
+    const level = Math.max(commonness(entry, word), easiestNoun.get(score(entry)) ?? 0);
     easiestNoun.set(score(entry), level);
   }
   const goesFirst = (entry: T) =>
     isVerbOrAdjective(entry) &&
-    (entry.jlptLevel ?? 0) > (easiestNoun.get(score(entry)) ?? Number.POSITIVE_INFINITY);
+    commonness(entry, word) > (easiestNoun.get(score(entry)) ?? Number.POSITIVE_INFINITY);
   return byUse.sort((a, b) => score(b) - score(a) || Number(goesFirst(b)) - Number(goesFirst(a)));
 }
 
@@ -377,4 +473,36 @@ export function commonerFirst<T extends { reasons: readonly string[] }>(
   usage: (candidate: T) => Usage | null,
 ): T[] {
   return tradePlaces(candidates, ({ reasons }) => reasons.join() || null, usage);
+}
+
+interface Written {
+  common: boolean;
+  kanji: readonly unknown[];
+  senses: readonly Pick<ReaderDictSense, "partOfSpeech" | "misc">[];
+}
+
+/** First of all a particle, a form of だ or an expression, as に就いて. */
+export function isFunctionWord({ senses }: Pick<Written, "senses">): boolean {
+  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
+}
+
+export const isWrittenInKana = ({ kanji, senses }: Pick<Written, "kanji" | "senses">) =>
+  kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
+
+/**
+ * Whether a word is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. One that is
+ * seldom so has to be long, and to leave no scraps of the words at its ends, うそのよう.
+ */
+export function isPhraseAsWritten(
+  surface: string,
+  reasons: readonly string[],
+  entries: readonly Written[],
+  leavesWords: () => boolean,
+): boolean {
+  if (reasons.length > 0) return false;
+  const phrases = entries.filter(isFunctionWord);
+  return (
+    phrases.some((entry) => entry.common || isWrittenInKana(entry)) ||
+    (phrases.length > 0 && surface.length >= 5 && leavesWords())
+  );
 }

@@ -185,12 +185,15 @@ describe("sharing an article", () => {
     });
   });
 
-  it("says when what arrives is not whole", async () => {
-    h.params = { article: "_7B_22title_22_3A_22" };
-    render(<ImportArticleScreen />);
-    await waitFor(() => expect(h.replace).toHaveBeenCalled());
-    expect(h.alert).toHaveBeenCalledWith("Article not saved", expect.any(String));
-  });
+  it.each(["_7B_22title_22_3A_22", "null", "1"])(
+    "says when it is not whole: %s",
+    async (article) => {
+      h.params = { article };
+      render(<ImportArticleScreen />);
+      await waitFor(() => expect(h.replace).toHaveBeenCalled());
+      expect(h.alert).toHaveBeenCalledWith("Article not saved", expect.any(String));
+    },
+  );
 
   it("stores nothing for a page with no text, and says so", async () => {
     expect(await share(readPage("<div></div>"))).toBeNull();

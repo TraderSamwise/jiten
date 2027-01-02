@@ -1,6 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 
+import { AnswerMark } from "@/components/AnswerMark";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { FillBlankOption } from "@/lib/fill-blank";
@@ -20,8 +21,8 @@ function choiceClass(state: "idle" | "correct" | "wrong" | "missed"): string {
 }
 
 function textClass(state: "idle" | "correct" | "wrong" | "missed"): string {
-  if (state === "correct" || state === "missed") return "text-green-500";
-  if (state === "wrong") return "text-red-500";
+  if (state === "correct" || state === "missed") return "text-success";
+  if (state === "wrong") return "text-destructive";
   return "text-foreground";
 }
 
@@ -79,6 +80,7 @@ export function ChoiceGrid({
               {option.reading}
             </Text>
             <Text className={`text-xl font-medium ${textClass(state)}`}>{option.surface}</Text>
+            {state !== "idle" && <AnswerMark isRight={state !== "wrong"} />}
           </Pressable>
         );
       })}

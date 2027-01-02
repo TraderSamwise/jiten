@@ -75,11 +75,13 @@ const REAL_PAGES: Record<string, string> = {
     export const useSync = () => sync;`,
   "@/lib/auth": `
     const auth = { isSignedIn: false, getToken: async () => null };
-    export const useAuth = () => auth;`,
+    export const useAuth = () => auth;
+    export const useIsSignedOut = () => true;`,
   "@/lib/audio": `export const playEntryAudio = () => {};`,
   "@/lib/voice-recognition": `
     export const useVoiceRecognition = () => ({ isListening: false });
-    export const requestVoicePermissions = async () => true;`,
+    export const requestVoicePermissions = async () => true;
+    export const isVoiceRecognitionAvailable = () => true;`,
   "@/db/search": `
     const word = (id) => ({
       id, common: true, jlptLevel: null, pitchAccents: [],
@@ -865,7 +867,12 @@ describe.concurrent("a click on a card with a field", () => {
     for (const letter of typed) await app.key(letter);
     await app.click(button);
     expect(app.field(KEYWORD)).toBeUndefined();
+    // Told once, with the kanji that the story was about, and gone with the card.
+    const told = answer.endsWith(":1") ? "Right. 水, water." : "Wrong. The answer is 水, water.";
+    const heardAtOnce = () => app.heard.replaceAll(" | ", "");
+    expect(heardAtOnce().split(told)).toHaveLength(2);
     await app.key("Enter");
+    expect(heardAtOnce()).not.toContain(told);
     expect(await app.answers()).toEqual([answer]);
   });
 

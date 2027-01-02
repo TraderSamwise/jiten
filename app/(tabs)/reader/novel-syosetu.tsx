@@ -13,8 +13,11 @@ import {
   type SyosetuTocSection,
   type SyosetuChapter,
 } from "@/lib/syosetu-api";
+import { useSidePadding } from "@/lib/use-container-width";
 
 export default function NovelSyosetuScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { ncode, title, writer } = useTextParams<{
     ncode: string;
     title: string;
@@ -88,12 +91,12 @@ export default function NovelSyosetuScreen() {
       const isSaved = copy?.saved === 1;
 
       const actions: SwipeAction[] = isSaved
-        ? [{ label: "Remove", icon: Trash2, color: "#ef4444", onPress: () => save(book, 0) }]
+        ? [{ label: "Remove", icon: Trash2, color: "#dc2626", onPress: () => save(book, 0) }]
         : [
             {
               label: "Import",
               icon: Download,
-              color: "#3b82f6",
+              color: "#2563eb",
               onPress: () => save(book, 1),
             },
           ];
@@ -101,7 +104,7 @@ export default function NovelSyosetuScreen() {
         actions.unshift({
           label: "Download again",
           icon: RefreshCw,
-          color: "#3b82f6",
+          color: "#2563eb",
           onPress: () => downloadAgain(book),
         });
       }
@@ -160,7 +163,7 @@ export default function NovelSyosetuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="px-4 py-3">
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Text className="text-lg font-bold" numberOfLines={2}>
           {title}
         </Text>
@@ -172,7 +175,7 @@ export default function NovelSyosetuScreen() {
         keyExtractor={(item) => String(item.number)}
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+        contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 32 }}
         ListEmptyComponent={failure ? <LoadFailed message={failure} onRetry={retry} /> : null}
       />
     </View>

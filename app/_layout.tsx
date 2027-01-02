@@ -1,8 +1,8 @@
 import { useFonts } from "expo-font";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -11,19 +11,21 @@ import { AuthProvider, useAuth, useIsAccountConfirmed } from "@/lib/auth";
 import { useAccountFlags } from "@/hooks/useAccountFlags";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
+import { OpeningJiten } from "@/components/FullScreenGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
+import { LeaveAuthScreen, useOnAuthScreen } from "@/components/LeaveAuthScreen";
 import { UserDatabaseProvider } from "@/db/user-provider";
-import { SyncProvider, useSync, type SyncChoice } from "@/db/sync-provider";
-import { SyncChoiceModal } from "@/components/SyncChoiceModal";
+import { SyncProvider } from "@/db/sync-provider";
+import { AccountQuestion } from "@/components/AccountQuestion";
 import { AiConsent } from "@/components/AiConsent";
 import { AssociationBackfill } from "@/components/AssociationBackfill";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { KeyboardDismissView } from "@/components/KeyboardDismissView";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
+import { openNewestVersion } from "@/lib/app-update";
 import { useThemeEffect } from "@/lib/theme-effect";
-import { confirm } from "@/lib/confirm";
-import { initSentry, captureException } from "@/lib/sentry";
+import { initSentry } from "@/lib/sentry";
 
 import "../global.css";
 
@@ -36,72 +38,16 @@ export const unstable_settings = {
 SplashScreen.preventAutoHideAsync();
 initSentry();
 
-function ReconciliationCheck() {
-  const { needsReconciliation, hasUnsentChanges, switchError, resolveReconciliation } = useSync();
-  const prompted = useRef(false);
-
-  useEffect(() => {
-    if (!needsReconciliation || prompted.current) return;
-    prompted.current = true;
-
-    const question = hasUnsentChanges
-      ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync, or cancel and export your data in Settings first. Continue?"
-      : "This device has data from a different account. Signing in will replace local data with your cloud data. To keep a copy, cancel and export your data in Settings first. Continue?";
-    // One dialog for both: on Android a second one would close the first.
-    confirm("Different account", switchError ? `${switchError}\n\n${question}` : question).then(
-      (proceed) => {
-        resolveReconciliation(proceed);
-        prompted.current = false;
-      },
-    );
-  }, [needsReconciliation, hasUnsentChanges, switchError, resolveReconciliation]);
-
-  return null;
-}
-
-function FirstSyncCheck() {
-  const { needsFirstSyncChoice, switchError, resolveFirstSyncChoice } = useSync();
-
-  // A new account's cloud is empty, so one wrong tap could take all there is.
-  const choose = async (choice: SyncChoice) => {
-    const isSure =
-      choice === "merge" ||
-      (await confirm(
-        "Delete the data on this device?",
-        "All lists, cards, books and notes on this device are deleted, and only what is in your cloud account is left. If the account is new, that is nothing.",
-      ));
-    if (isSure) resolveFirstSyncChoice(choice);
-    return isSure;
-  };
-
-  return (
-    <SyncChoiceModal
-      visible={needsFirstSyncChoice}
-      onChoice={choose}
-      description={switchError ? `${switchError}\n\nPlease choose again.` : undefined}
-    />
-  );
-}
-
-function useOnAuthScreen(): boolean {
-  const [page] = useSegments();
-  return page === "sign-in" || page === "sign-up" || page === "sso-callback";
-}
-
 /**
- * Sends signed-in users on from the auth screens. Beside the pages, so not before they are
- * there: until then expo-router would mount the whole app anew, and load every database twice.
+ * For 5 seconds at most, as without a connection Clerk may never load. They begin once the
+ * dictionary is open: an answer that comes before then is in time for the first pages.
  */
-function LeaveAuthScreen() {
-  const { isSignedIn, isLoaded } = useAuth();
-  const onAuthScreen = useOnAuthScreen();
-  const router = useRouter();
-
+function WaitForAccount({ onTimeout }: { onTimeout: () => void }) {
   useEffect(() => {
-    if (isLoaded && isSignedIn && onAuthScreen) router.replace("/dictionary");
-  }, [isSignedIn, isLoaded, onAuthScreen]);
-
-  return null;
+    const timer = setTimeout(onTimeout, 5000);
+    return () => clearTimeout(timer);
+  }, [onTimeout]);
+  return <OpeningJiten />;
 }
 
 function AppShell({ children }: { children: React.ReactNode }) {
@@ -110,13 +56,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const areFlagsKnown = useAccountFlags();
   const onAuthScreen = useOnAuthScreen();
   const [authTimedOut, setAuthTimedOut] = useState(false);
-
-  // Fall back to unsigned mode if Clerk fails to load within 5 seconds
-  useEffect(() => {
-    if (isLoaded) return;
-    const timer = setTimeout(() => setAuthTimedOut(true), 5000);
-    return () => clearTimeout(timer);
-  }, [isLoaded]);
+  const giveUpOnClerk = useCallback(() => setAuthTimedOut(true), []);
 
   // Keep recovery screen aware of auth state (it renders outside AuthProvider)
   useEffect(() => {
@@ -134,7 +74,17 @@ function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [isLoaded, onAuthScreen]);
 
-  if ((!isLoaded && !authTimedOut) || !areFlagsKnown) return null;
+  if (!areFlagsKnown) return null;
+
+  // The dictionary is nobody's, so its first screen does not wait for the account. All else does.
+  if (!isLoaded && !authTimedOut)
+    return (
+      <DatabaseProvider>
+        <DictDownloadGate arePagesReady={false}>
+          <WaitForAccount onTimeout={giveUpOnClerk} />
+        </DictDownloadGate>
+      </DatabaseProvider>
+    );
 
   const effectiveUserId = userId ?? "local";
 
@@ -149,15 +99,13 @@ function AppShell({ children }: { children: React.ReactNode }) {
             onSignOut={signOut}
             getToken={getToken}
           >
-            <ReconciliationCheck />
-            <FirstSyncCheck />
             <AssociationBackfill />
             <AiConsent />
-            <View style={{ flex: 1 }}>
+            <AccountQuestion>
               {children}
               <LeaveAuthScreen />
               <BackgroundDownloadBanner />
-            </View>
+            </AccountQuestion>
           </SyncProvider>
         </UserDatabaseProvider>
       </DictDownloadGate>
@@ -177,19 +125,7 @@ export default function RootLayout() {
   // Check for OTA updates on app launch (native only)
   useEffect(() => {
     if (__DEV__ || Platform.OS === "web") return;
-    (async () => {
-      try {
-        const Updates = await import("expo-updates");
-        const update = await Updates.checkForUpdateAsync();
-        if (update.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          await Updates.reloadAsync();
-        }
-      } catch (e) {
-        console.log("OTA update check failed:", e);
-        captureException(e, { tags: { type: "ota_update" } });
-      }
-    })();
+    void openNewestVersion();
   }, []);
 
   useEffect(() => {

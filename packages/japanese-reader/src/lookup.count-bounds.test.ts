@@ -3,7 +3,7 @@
  *
  * The counter table paid a counted form 420 on a tap, wherever it stood. So 五人
  * won inside 十五人, and a row for 二時 would win inside 二時間. The rows below are
- * laid over the installed table, so the suite does not depend on which one that is.
+ * laid over the installed table. 12時間 needs one with 時間, extended data v5 or later.
  */
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
@@ -24,8 +24,10 @@ const ROWS = [
   { combined_kanji: "二時間", reading: "にじかん" },
 ];
 
-const wrap = (db: Database.Database) => ({
+const wrap = (db: Database.Database, withoutCounter?: string) => ({
   async getAllAsync<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    if (withoutCounter && sql.includes("counter_readings") && params[0] === withoutCounter)
+      return [];
     const rows = db.prepare(sql).all(...params) as T[];
     if (!sql.includes("counter_readings")) return rows;
     const laid = new Set(ROWS.map((row) => row.combined_kanji));
@@ -41,19 +43,19 @@ const wrap = (db: Database.Database) => ({
 });
 
 /** Tap the character after the bar: "十|五人目に". */
-async function tap(marked: string): Promise<[string, string]> {
+async function tap(marked: string, withoutCounter?: string): Promise<[string, string]> {
   const text = marked.replace("|", "");
-  const [result] = await smartLookupWithOffset(text, marked.indexOf("|"), wrap(dict!), wrap(ext!));
+  const counters = wrap(ext!, withoutCounter);
+  const [result] = await smartLookupWithOffset(text, marked.indexOf("|"), wrap(dict!), counters);
   return [result.matchedText, result.entries[0].kana[0].text];
 }
 
 describe.skipIf(!hasBothDbs)("a count cut out of a longer one", () => {
-  it.each([["二|時間ほど", "時間", "じかん"]])(
-    "does not take %s",
-    async (marked, span, reading) => {
-      expect(await tap(marked)).toEqual([span, reading]);
-    },
-  );
+  it("does not take the 二時 in 二時間", async () => {
+    // Also where the table has no 時間 that would answer for the whole.
+    expect(await tap("二|時間ほど", "時間")).toEqual(["時間", "じかん"]);
+    expect(await tap("二|時間ほど")).toEqual(["二時間", "じかん"]);
+  });
 
   it("still takes a count that stands alone", async () => {
     expect((await tap("一ヶ|月間も"))[0]).toBe("一ヶ月");
@@ -110,6 +112,8 @@ describe.skipIf(!hasBothDbs)("a number of two digits", () => {
     ["今|10時に", "10時", "じゅうじ"],
     ["日本1|0代", "10代", "じゅうだい"],
     ["10:3|0分に", "30分", "さんじゅっぷん"],
+    // 24時間 is a word of its own, and this one opens the counter.
+    ["|12時間", "12時間", "じかん"],
   ])("takes the word it begins in %s", async (marked, span, reading) => {
     expect(await tap(marked)).toEqual([span, reading]);
   });
@@ -118,7 +122,6 @@ describe.skipIf(!hasBothDbs)("a number of two digits", () => {
     ["3.1|0人", "10", "じゅう"],
     ["1|10番", "110番", "ひゃくとおばん"],
     ["|10分野", "10", "じゅう"],
-    ["|12時間", "12", "じゅうに"],
   ])("answers %s as before", async (marked, span, reading) => {
     expect(await tap(marked)).toEqual([span, reading]);
   });

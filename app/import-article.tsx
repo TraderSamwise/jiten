@@ -1,12 +1,14 @@
-import { useEffect, useRef } from "react";
-import { View, ActivityIndicator } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Platform, View, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
 import { CommonActions } from "@react-navigation/native";
+import { ArticleOffer } from "@/components/ArticleOffer";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
 import { useTextParams } from "@/hooks/useTextParams";
-import { importArticle } from "@/lib/article-import";
+import { findPushedOutBy, importArticle, type ArticleData } from "@/lib/article-import";
 import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
 import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
@@ -15,11 +17,21 @@ import { libraryTabAtom } from "@/stores/reader";
 
 type LinkParams = Record<string, string>;
 
+/** What is shown before it is stored, and what the user is told of then. */
+interface Offer {
+  article: ArticleData;
+  pushedOut: { id: string; title: string }[];
+  store: () => void;
+}
+
 /** Another article shared while this screen is open only changes its parameters. */
 export default function ImportArticleScreen() {
   const params = useTextParams<LinkParams>();
   return <ImportArticle key={JSON.stringify(params)} params={params} />;
 }
+
+/** The library opens much sooner, unless it is upgraded or does not open at all. */
+const LATE_MS = 10_000;
 
 function ImportArticle({ params }: { params: LinkParams }) {
   const router = useRouter();
@@ -27,6 +39,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
   const userDb = useUserDb();
   const setLibraryTab = useSetAtom(libraryTabAtom);
   const imported = useRef(false);
+  const [offer, setOffer] = useState<Offer | null>(null);
   // Once another article has taken this one's place, only that one may navigate.
   const shown = useRef(false);
   useEffect(() => {
@@ -34,6 +47,12 @@ function ImportArticle({ params }: { params: LinkParams }) {
     return () => {
       shown.current = false;
     };
+  }, []);
+
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLate(true), LATE_MS);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -52,80 +71,118 @@ function ImportArticle({ params }: { params: LinkParams }) {
       refuse("Article not saved", "It did not arrive whole. Please share it again.");
       return;
     }
-    const { title = "", content = "", url = "", byline = "", imageUrl = "", cut } = article;
+    const { cut } = article;
+    const textOf = (part: unknown) => (typeof part === "string" ? part : "");
+    const data = {
+      title: textOf(article.title),
+      content: textOf(article.content),
+      url: textOf(article.url),
+      byline: textOf(article.byline),
+      imageUrl: textOf(article.imageUrl),
+    };
 
-    if (!content.trim()) {
+    if (!data.content.trim()) {
       refuse("Nothing to read", "No text was found on that page, so it was not saved.");
       return;
     }
 
-    const wanted = looksLikeSignInPage(article)
-      ? confirm(
+    const fail = (e: unknown) => {
+      console.error("Article import failed:", e);
+      refuse("Article not saved", e instanceof Error ? e.message : "Unknown error");
+    };
+
+    /** With `mayGo`, no other unsaved article goes for it. */
+    const store = async (mayGo?: string[]) => {
+      const isWanted =
+        !looksLikeSignInPage(data) ||
+        (await confirm(
           "This looks like a sign-in page",
           "The article itself may not have been shared. If so, sign in on the site in your browser, open the article there and share it again.\n\nSave this page anyway?",
-        )
-      : Promise.resolve(true);
+        ));
+      if (!isWanted) {
+        if (shown.current) router.replace("/reader" as any);
+        return;
+      }
+      openStored(await importArticle(userDb, data, mayGo));
+    };
 
-    wanted
-      .then((yes) =>
-        yes ? importArticle(userDb, { title, content, url, byline, imageUrl }) : null,
-      )
-      .then((bookId) => {
-        if (bookId === null) {
-          if (shown.current) router.replace("/reader" as any);
-          return;
-        }
-        if (cut) {
-          alert(
-            "Article cut short",
-            "It was too long to share whole. Only its beginning was saved.",
-          );
-        }
-        if (!shown.current) return;
-        // Set library to articles tab so going back lands on the right tab
-        setLibraryTab("articles");
-        // Reset the entire navigation tree atomically so the reader tab has
-        // the correct stack [index, [bookId]] — same as tapping an existing
-        // book. No intermediate screen flash, correct back gesture direction.
-        navigation.dispatch(
-          CommonActions.reset({
-            index: 0,
-            routes: [
-              {
-                name: "(tabs)",
-                state: {
-                  // The reader's position in this list, which TabRouter remaps
-                  // by route name — so a tab added elsewhere cannot move it.
-                  index: 3,
-                  routes: [
-                    { name: "dictionary" },
-                    { name: "lists" },
-                    { name: "learn" },
-                    {
-                      name: "reader",
-                      state: {
-                        index: 1,
-                        routes: [{ name: "index" }, { name: "[bookId]", params: { bookId } }],
-                      },
+    const openStored = (bookId: string) => {
+      if (cut) {
+        alert("Article cut short", "It was too long to share whole. Only its beginning was saved.");
+      }
+      if (!shown.current) return;
+      // Set library to articles tab so going back lands on the right tab
+      setLibraryTab("articles");
+      // Reset the entire navigation tree atomically so the reader tab has
+      // the correct stack [index, [bookId]] — same as tapping an existing
+      // book. No intermediate screen flash, correct back gesture direction.
+      navigation.dispatch(
+        CommonActions.reset({
+          index: 0,
+          routes: [
+            {
+              name: "(tabs)",
+              state: {
+                // The reader's position in this list, which TabRouter remaps
+                // by route name — so a tab added elsewhere cannot move it.
+                index: 3,
+                routes: [
+                  { name: "dictionary" },
+                  { name: "lists" },
+                  { name: "learn" },
+                  {
+                    name: "reader",
+                    state: {
+                      index: 1,
+                      routes: [{ name: "index" }, { name: "[bookId]", params: { bookId } }],
                     },
-                    { name: "settings" },
-                  ],
-                },
+                  },
+                  { name: "settings" },
+                ],
               },
-            ],
-          }),
-        );
-      })
-      .catch((e) => {
-        console.error("Article import failed:", e);
-        refuse("Article not saved", e instanceof Error ? e.message : "Unknown error");
-      });
+            },
+          ],
+        }),
+      );
+    };
+
+    // Only iOS has the share extension. Anywhere else the user is asked first.
+    if (Platform.OS === "ios") {
+      store().catch(fail);
+      return;
+    }
+    findPushedOutBy(userDb, data).then((pushedOut) => {
+      const mayGo = pushedOut.map(({ id }) => id);
+      setOffer({ article: data, pushedOut, store: () => void store(mayGo).catch(fail) });
+    }, fail);
   }, [userDb]);
 
+  if (offer)
+    return (
+      <ArticleOffer
+        title={offer.article.title}
+        url={offer.article.url}
+        pushedOut={offer.pushedOut.map(({ title }) => title)}
+        onImport={() => {
+          setOffer(null);
+          offer.store();
+        }}
+        onCancel={() => router.replace("/reader" as any)}
+      />
+    );
+
   return (
-    <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24 }}>
       <ActivityIndicator size="large" />
-      <Text className="mt-4 text-muted-foreground">Importing article…</Text>
+      <Text className="mt-4 text-muted-foreground">
+        {Platform.OS === "ios" ? "Importing article…" : "Opening article…"}
+      </Text>
+      {isLate && !userDb && (
+        <AnnouncedText className="mt-4 text-center text-foreground">
+          The article is not saved yet, as your library has not opened. If this stays so, close
+          Jiten, open it again and share the article once more.
+        </AnnouncedText>
+      )}
     </View>
   );
 }

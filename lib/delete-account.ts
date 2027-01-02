@@ -28,13 +28,18 @@ interface ClerkState {
 }
 
 const statusOf = (err: unknown) => (err as { status?: number } | null)?.status ?? 0;
-const isSessionGone = (err: unknown) => [401, 404].includes(statusOf(err));
+/** The server has no such session, as it ended elsewhere or its account is deleted. */
+export const isSessionGone = (err: unknown) => [401, 404].includes(statusOf(err));
 
 /** From Clerk's server, as its own copy stays good for a minute after the account is gone. */
 const askForToken = async ({ session }: ClerkState) =>
   session ? withLimit(session.getToken({ skipCache: true }), SESSION_LIMIT_MS) : null;
 
-async function requireSession(clerk: ClerkState, endedMessage: string): Promise<string> {
+async function requireSession(
+  clerk: ClerkState,
+  userId: string,
+  endedMessage: string,
+): Promise<string> {
   let token: string | null;
   try {
     token = await askForToken(clerk);
@@ -44,6 +49,10 @@ async function requireSession(clerk: ClerkState, endedMessage: string): Promise<
   }
   // This is how Clerk says that there is no connection.
   if (!token) throw new Error("There is no connection to the sign-in service.");
+  // Goes on only for the account that it was asked for. One that cannot be read is the server's to judge.
+  // Clerk sends what follows for whoever is signed in by now, so that is looked at last.
+  if ((claimsOf(token)?.sub ?? userId) !== userId || clerk.user?.id !== userId)
+    throw new UnclearAccountError(endedMessage);
   return token;
 }
 
@@ -80,13 +89,15 @@ async function isGone(clerk: ClerkState, userId: string): Promise<boolean> {
   return askForToken(clerk).then(() => false, isSessionGone);
 }
 
-export function accountDeletion(clerk: ClerkState): AccountDeletion {
+/** Of this account only, whoever is signed in by the time it goes on. */
+export function accountDeletion(clerk: ClerkState, userId: string): AccountDeletion {
   return {
     async check() {
       if (!clerk.user?.deleteSelfEnabled) throw new Error("This account cannot be deleted here.");
-      // The server refuses then, but only once the cloud is empty.
+      // The server refuses then, but only after the cloud was cleared.
       const token = await requireSession(
         clerk,
+        userId,
         "You are no longer signed in to this account. If you deleted it before, try to sign in: if that is not possible, it is gone.",
       );
       if (isSignInOld(token)) throw signInFirst();
@@ -99,7 +110,8 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       // Or a session that has ended already would look like a deleted account.
       await requireSession(
         clerk,
-        "You are no longer signed in to this account, so it was not deleted now. Your data is no longer in the cloud, but it is still on this device.\n\nPlease sign in again, and it is uploaded again. If that is not possible, the account is gone.",
+        userId,
+        "You are no longer signed in to this account, so it was not deleted now. Your data may no longer be in the cloud, but it is still on this device.\n\nPlease sign in again, and it is uploaded if it is missing there. If that is not possible, the account is gone.",
       );
       let hasFailed = false;
       try {
@@ -111,7 +123,7 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       }
       // Without an error it can have failed too: on a phone, or in a browser that is offline,
       // Clerk says nothing of a request that did not get through.
-      if (!hasFailed && (await isGone(clerk, user.id)) && signOutsSoFar() === signOuts) {
+      if (!hasFailed && (await isGone(clerk, userId)) && signOutsSoFar() === signOuts) {
         // Clerk need not have noticed, and the app would go on showing the account.
         if (clerk.user)
           await withLimit(clerk.setActive({ session: null }), SESSION_LIMIT_MS).catch((err) =>
@@ -120,7 +132,7 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
         return;
       }
       throw new UnclearAccountError(
-        "There was no clear answer, so your account may or may not have been deleted. Your data is no longer in the cloud, but it is still on this device.\n\nPlease try again in a few minutes. If you are signed out by then, try to sign in: if that is not possible, the account is gone. If you keep the account, your data is uploaded again.",
+        "There was no clear answer, so your account may or may not have been deleted. Your data may no longer be in the cloud, but it is still on this device.\n\nPlease try again in a few minutes. If you are signed out by then, try to sign in: if that is not possible, the account is gone. If you keep the account, your data is uploaded if it is missing there.",
       );
     },
   };

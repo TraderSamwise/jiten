@@ -21,6 +21,8 @@ interface StudyPlace {
   after: string | null;
   /** Entries to ask again: failed and not passed since, or not in the dictionary then. */
   owed: string[];
+  /** How often the list was finished before this round, on this device. */
+  timesFinished: number;
 }
 
 /** With the version of the list row it is about. Another one says itself where the learner is. */
@@ -86,32 +88,38 @@ async function countTo(db: UserDrizzle, listId: string, after: string | null): P
 const isThere = async (db: UserDrizzle, entryId: string) =>
   !!(await firstValue(db, sql`SELECT 1 FROM list_entries WHERE id = ${entryId}`));
 
-/** Of a word that two devices added, one entry goes. What was owed to it goes to the other. */
+/**
+ * Of a word that two devices added, one entry goes. What was owed to it goes to the other. The "+"
+ * keeps SQLite off the index of the kanji, in which all words are one.
+ */
 async function stillThere(db: UserDrizzle, owed: string[]): Promise<string[]> {
   if (owed.length === 0) return owed;
   const rows = await db.values<[string]>(
     sql`SELECT COALESCE((
           SELECT other.id FROM list_entries gone JOIN list_entries other
             ON other.list_id = gone.list_id AND other.entry_id = gone.entry_id
-              AND other.kanji_literal IS gone.kanji_literal AND other.deleted_at IS NULL
+              AND +other.kanji_literal IS gone.kanji_literal AND other.deleted_at IS NULL
           WHERE gone.id = value AND gone.deleted_at IS NOT NULL), value)
         FROM json_each(${JSON.stringify(owed)})`,
   );
   return [...new Set(rows.map(([id]) => id))];
 }
 
-async function readPlace(db: UserDrizzle, listId: string): Promise<Note> {
-  const { count, at } = await startsEdit(readList(db, listId));
+/** For a change, and with `isEdit` false for a page that only shows it. */
+async function readPlace(db: UserDrizzle, listId: string, isEdit = true): Promise<Note> {
+  const reading = readList(db, listId);
+  const { count, at } = await (isEdit ? startsEdit(reading) : reading);
   const value = await firstValue<string>(
     db,
     sql`SELECT value FROM app_flags WHERE key = ${noteKey(listId)}`,
   );
   const note: Note | null = value ? JSON.parse(value) : null;
+  const timesFinished = note?.timesFinished ?? 0; // an earlier build wrote none
   const owed = await stillThere(db, note?.owed ?? []);
   if (note?.after && note.count === count && note.at === at) {
     const { after } = note;
     if (await isThere(db, after)) {
-      return { after, owed, count, at };
+      return { after, owed, timesFinished, count, at };
     }
   }
   const after = await firstValue<string>(
@@ -122,7 +130,7 @@ async function readPlace(db: UserDrizzle, listId: string): Promise<Note> {
           ORDER BY ${IN_ORDER} LIMIT ${count})
         ORDER BY ${REVERSED} LIMIT 1`,
   );
-  return { after: after ?? null, owed, count, at };
+  return { after: after ?? null, owed, timesFinished, count, at };
 }
 
 /** On its own it does not move the place, so that the list row stays as it is. */
@@ -132,17 +140,35 @@ async function writeNote(db: UserDrizzle, listId: string, note: Note) {
   );
 }
 
+/**
+ * A merge dates the list a little ahead (`mergeList()`). Under the very date that is noted for the
+ * upload, a change would count as sent.
+ */
+async function dateOfChange(db: UserDrizzle, listId: string): Promise<string> {
+  const now = new Date();
+  const isNoted = await firstValue(
+    db,
+    sql`SELECT 1 FROM built_in_lists WHERE id = ${listId} AND updated_at = ${now.toISOString()}`,
+  );
+  return new Date(+now + (isNoted ? 1 : 0)).toISOString();
+}
+
 /** The list last: refused or cut off before it, the learner is still where they were. */
-async function writePlace(db: UserDrizzle, listId: string, { after, owed }: StudyPlace) {
+async function writePlace(
+  db: UserDrizzle,
+  listId: string,
+  { after, owed, timesFinished }: StudyPlace,
+) {
   const count = await countTo(db, listId, after);
-  const updatedAt = new Date().toISOString();
-  await writeNote(db, listId, { after, owed, count, at: updatedAt });
+  const updatedAt = await dateOfChange(db, listId);
+  const note = { after, owed, timesFinished, count };
+  await writeNote(db, listId, { ...note, at: updatedAt });
   await db.run(
     sql`UPDATE lists SET study_position = ${count}, updated_at = ${updatedAt} WHERE id = ${listId}`,
   );
   // A list with a date in the future got a later one than this, which the note has to have.
   const { at } = await readList(db, listId);
-  if (at !== updatedAt) await writeNote(db, listId, { after, owed, count, at });
+  if (at !== updatedAt) await writeNote(db, listId, { ...note, at });
   useListsStore.getState().updateList(listId, { studyPosition: count, updatedAt });
   return count;
 }
@@ -162,7 +188,7 @@ export function undoInPlace(
     const owed = now.owed.filter((id) => id !== entryId);
     if (wasOwed || movedSince) owed.push(entryId);
     if (movedSince || from === to) await writeNote(db, listId, { ...now, owed });
-    else await writePlace(db, listId, { after: from, owed });
+    else await writePlace(db, listId, { ...now, after: from, owed });
   });
 }
 
@@ -180,7 +206,7 @@ export function answerInPlace(
     // A word that was failed earlier lies before the place, which then stays.
     const after = correct ? ((await laterOf(db, entryId, before.after)) ?? null) : before.after;
     if (after === before.after) await writeNote(db, listId, { ...before, owed });
-    else await writePlace(db, listId, { after, owed });
+    else await writePlace(db, listId, { ...before, after, owed });
     return { entryId, wasOwed: before.owed.includes(entryId), from: before.after, to: after };
   });
 }
@@ -196,7 +222,7 @@ const laterOf = (db: UserDrizzle, one: string, other: string | null) =>
 async function readWords(
   db: UserDrizzle,
   listId: string,
-  { after, owed }: StudyPlace,
+  { after, owed }: Omit<StudyPlace, "timesFinished">,
   limit: number,
 ): Promise<SequentialRow[]> {
   const read = async (where: SQL, count: number) => {
@@ -214,50 +240,107 @@ async function readWords(
   return [...again, ...(await read(sql`${PLACE} > ${placeOf(after)}`, limit))];
 }
 
+/** Makes the cards, with null for a word that the dictionary lacks. */
+type Show<T> = (rows: SequentialRow[]) => Promise<(T | null)[]>;
+
+/** The first cards from a place on, and the entries passed over on the way to them. */
+async function findCards<T>(
+  db: UserDrizzle,
+  listId: string,
+  from: Omit<StudyPlace, "timesFinished">,
+  limit: number,
+  show: Show<T>,
+): Promise<{ cards: T[]; lacking: string[] }> {
+  let place = from;
+  const lacking: string[] = [];
+  for (let size = limit; ; size = Math.min(size * 2, 500)) {
+    const rows = await readWords(db, listId, place, size);
+    const shown = await show(rows);
+    const cards = shown.filter((card) => card !== null);
+    lacking.push(...rows.filter((_, i) => shown[i] === null).map((row) => row.id));
+    if (cards.length > 0 || rows.length === 0) return { cards, lacking };
+    const last = await laterOf(db, rows[rows.length - 1].id, place.after);
+    place = { after: last ?? null, owed: [] };
+  }
+}
+
 /**
- * The cards a session asks next, starting over past the end of the list. `show`
- * makes them, with null for a word that the dictionary lacks. Such a word is passed
- * over and owed: a fuller dictionary may be on its way. Starting over changes the list row,
- * which `onStartOver` hears of.
+ * The cards a session asks next, and none once the list is finished. A word that the dictionary
+ * lacks is passed over and owed: a fuller dictionary may be on its way.
  */
 export function nextSequentialCards<T>(
   db: UserDrizzle,
   listId: string,
   limit: number,
-  show: (rows: SequentialRow[]) => Promise<(T | null)[]>,
-  onStartOver?: () => void,
+  show: Show<T>,
 ): Promise<T[]> {
   return inTurn(async () => {
     const start = await readPlace(db, listId);
-    let place: StudyPlace = start;
-    let lacking: string[] = [];
-    let startedOver = false;
-    for (let size = limit; ; size = Math.min(size * 2, 500)) {
-      const rows = await readWords(db, listId, place, size);
-      const shown = await show(rows);
-      const cards = shown.filter((card) => card !== null);
-      lacking.push(...rows.filter((_, i) => shown[i] === null).map((row) => row.id));
-      if (cards.length > 0) {
-        if (startedOver) {
-          await writePlace(db, listId, { after: null, owed: lacking });
-          onStartOver?.();
-        } else if (lacking.some((id) => !start.owed.includes(id))) {
-          const owed = [...new Set([...start.owed, ...lacking])];
-          await writeNote(db, listId, { ...start, owed });
-        }
-        return cards;
-      }
-      if (rows.length > 0) {
-        const last = await laterOf(db, rows[rows.length - 1].id, place.after);
-        place = { after: last ?? null, owed: [] };
-      } else if (place.after && !startedOver) {
-        startedOver = true;
-        lacking = [];
-        place = { after: null, owed: [] };
-      } else {
-        return [];
-      }
+    const { cards, lacking } = await findCards(db, listId, start, limit, show);
+    if (cards.length > 0 && lacking.some((id) => !start.owed.includes(id))) {
+      const owed = [...new Set([...start.owed, ...lacking])];
+      await writeNote(db, listId, { ...start, owed });
     }
+    return cards;
+  });
+}
+
+/**
+ * Begins a list again, if it has nothing left to ask. That may have changed since the page said
+ * so: by another screen, a sync or a fuller dictionary. Says whether it did.
+ */
+export function startOver<T>(db: UserDrizzle, listId: string, show: Show<T>): Promise<boolean> {
+  return inTurn(async () => {
+    const start = await readPlace(db, listId);
+    if (!start.after) return false;
+    const { cards, lacking } = await findCards(db, listId, start, 50, show);
+    if (cards.length > 0) return false;
+    const times = start.timesFinished + (lacking.length === 0 ? 1 : 0);
+    await writePlace(db, listId, { ...start, after: null });
+    await noteBeginning(db, listId, times).catch((err) => {
+      // The list has begun anew all the same, and asks every word.
+      console.warn("could not note that a list began anew:", err);
+    });
+    return true;
+  });
+}
+
+/** Forgets all that was studied of a list. */
+export function resetPlace(db: UserDrizzle, listId: string): Promise<void> {
+  return inTurn(async () => {
+    await writePlace(db, listId, { ...(await readPlace(db, listId)), after: null });
+    await noteBeginning(db, listId, 0);
+  });
+}
+
+/** After the list is written, or a refused write would have changed what is noted already. */
+async function noteBeginning(db: UserDrizzle, listId: string, timesFinished: number) {
+  const begun = await readPlace(db, listId);
+  await writeNote(db, listId, { ...begun, owed: [], timesFinished });
+}
+
+export interface OrderProgress {
+  total: number;
+  /** Words to come before the list is finished, in this round. */
+  left: number;
+  /** How often it was finished before this round. */
+  timesFinished: number;
+  /** Whether any word was passed in this round. */
+  isBegun: boolean;
+}
+
+/** How far a list studied in order is. */
+export function readOrderProgress(db: UserDrizzle, listId: string): Promise<OrderProgress> {
+  return inTurn(async () => {
+    const { after, owed, timesFinished } = await readPlace(db, listId, false);
+    const isLeft = after
+      ? sql`${PLACE} > ${placeOf(after)} OR id IN (SELECT value FROM json_each(${JSON.stringify(owed)}))`
+      : sql`1`;
+    const rows = await db.values<[number, number | null]>(
+      sql`SELECT COUNT(*), SUM(${isLeft}) FROM list_entries WHERE ${wordsOf(listId)}`,
+    );
+    const [total, left] = rows[0];
+    return { total, left: left ?? 0, timesFinished, isBegun: after !== null };
   });
 }
 
@@ -268,7 +351,8 @@ export function nextSequentialCards<T>(
 export async function movePlace(db: UserDrizzle, from: string, to: string): Promise<void> {
   const place = await readPlace(db, from);
   await db.run(sql`DELETE FROM app_flags WHERE key IN (${noteKey(from)}, ${noteKey(to)})`);
-  if (place.after || place.owed.length > 0) await writeNote(db, to, place);
+  if (place.after || place.owed.length > 0 || place.timesFinished > 0)
+    await writeNote(db, to, place);
 }
 
 /** Runs a write to the list row, once its count is right without the words removed since. */
@@ -281,7 +365,7 @@ export function changeList(
     const place = await readPlace(db, listId);
     // Before the change: cut off after it, its date would vouch for the old count.
     const count = place.after ? await writePlace(db, listId, place) : 0;
-    const updatedAt = new Date().toISOString();
+    const updatedAt = await dateOfChange(db, listId);
     await change(updatedAt);
     if (place.after) {
       const { at } = await readList(db, listId);

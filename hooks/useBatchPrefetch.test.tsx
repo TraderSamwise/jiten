@@ -125,7 +125,6 @@ describe("useBatchPrefetch", () => {
     expect(result.current).toMatchObject({
       rounds: ["1", "2"],
       hasMore: false,
-      quotaExhausted: false,
       error: expect.stringContaining("nothing was sent"),
     });
   });
@@ -172,7 +171,7 @@ describe("useBatchPrefetch", () => {
     await act(async () => void (await result.current.start(items)));
     await waitFor(() => expect(result.current.hasMore).toBe(false));
     expect(later).toHaveBeenCalledTimes(2);
-    expect(result.current).toMatchObject({ quotaExhausted: false, error: "not available" });
+    expect(result.current).toMatchObject({ error: "not available" });
   });
 
   it("stops the queue when the quota is spent", async () => {
@@ -186,7 +185,7 @@ describe("useBatchPrefetch", () => {
       await result.current.start(items);
     });
 
-    await waitFor(() => expect(result.current.quotaExhausted).toBe(true));
+    await waitFor(() => expect(result.current.error).toBe("no quota"));
     // Opening batch, then one refused batch — no retry, no grinding through the queue
     expect(fetchBatch).toHaveBeenCalledTimes(2);
     expect(result.current.hasMore).toBe(false);

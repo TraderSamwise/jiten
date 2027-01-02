@@ -98,8 +98,9 @@ export const USER_DB_MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_srs_cards_due ON srs_cards(due)`,
   `CREATE INDEX IF NOT EXISTS idx_srs_cards_state ON srs_cards(state)`,
   `CREATE INDEX IF NOT EXISTS idx_srs_cards_list ON srs_cards(list_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_list_entries_list ON list_entries(list_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_review_logs_card ON review_logs(card_id)`,
+  // Each made an index that the last steps drop: others begin with the same column.
+  "DROP INDEX IF EXISTS idx_list_entries_list",
+  "DROP INDEX IF EXISTS idx_review_logs_card",
   `ALTER TABLE lists ADD COLUMN flashcard_mode TEXT NOT NULL DEFAULT 'add_order'`,
   `ALTER TABLE lists ADD COLUMN front_faces TEXT NOT NULL DEFAULT '["kanji"]'`,
   `ALTER TABLE lists ADD COLUMN back_faces TEXT NOT NULL DEFAULT '["english"]'`,
@@ -332,12 +333,39 @@ export const USER_DB_MIGRATIONS = [
   dateAfterFutureOne("confusion_pairs"),
   dateAfterFutureOne("course_progress"),
   // The leeches of a list need each answer to its cards, and find them in here without a
-  // look at the reviews themselves. The older index on `card_id` alone stays, as
-  // `migrateNative` adds what is missing at every launch.
+  // look at the reviews themselves.
   `CREATE INDEX IF NOT EXISTS idx_review_logs_card_answer ON review_logs(card_id, reviewed_at, rating)`,
   // The clock that an answer's study day goes by. See "The day of an answer" in docs/ARCHITECTURE.md.
   `ALTER TABLE practice_events ADD COLUMN day_shift INTEGER`,
   `ALTER TABLE confusion_events ADD COLUMN day_shift INTEGER`,
+  // What the user has changed in the built-in lists, for the cloud (db/built-in-lists.ts). Not in
+  // `lists`, of which builds before the compare take every newer row, and with it a place that
+  // counts words in another order. `words` are those up to the place, as JSON.
+  `CREATE TABLE IF NOT EXISTS built_in_lists (
+    id TEXT PRIMARY KEY,
+    place INTEGER NOT NULL DEFAULT 0,
+    words TEXT,
+    settings TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  )`,
+  dateAfterFutureOne("built_in_lists"),
+
+  // All that the library shows of a book. The table has most of it behind the texts, which
+  // SQLite would go through to get there, for every book each time the library is opened.
+  `CREATE INDEX IF NOT EXISTS idx_books_library ON books(
+    deleted_at, saved, source, is_default, id, title, author, aozora_id, source_id, char_offset,
+    total_chars, font_size, created_at, updated_at, last_read_at, source_url, image_url, read_complete)`,
+
+  // The streak goes from one day to the next by this, instead of through all answers.
+  `CREATE INDEX IF NOT EXISTS idx_practice_events_clock ON practice_events(day_shift, reviewed_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_practice_events_session ON practice_events(session_id)`,
+  "DROP INDEX IF EXISTS idx_list_entries_list",
+  "DROP INDEX IF EXISTS idx_review_logs_card",
+
+  // The study days of a session, for devices without its answers. See lib/session-days.ts.
+  `ALTER TABLE practice_sessions ADD COLUMN days TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_practice_sessions_session ON practice_sessions(session_id)`,
 ];
 
 /**
@@ -359,6 +387,10 @@ export const FIND_UNDATED_ROWS = `SELECT 1 FROM confusion_pairs WHERE updated_at
   UNION ALL SELECT 1 FROM list_entries WHERE updated_at IS NULL AND ${NOT_BUILT_IN} LIMIT 1`;
 export const DATE_UNDATED_ROWS = [DATE_CONFUSION_PAIRS, `${DATE_LIST_ENTRIES} AND ${NOT_BUILT_IN}`];
 
+/** The index that a migration drops, if it does so. */
+export const indexDroppedBy = (sql: string): string | undefined =>
+  /^\s*DROP INDEX IF EXISTS (\w+)/i.exec(sql)?.[1];
+
 /** What a migration adds, as `table`, `index`, `trigger` or `table.column`. Null if it changes rows. */
 export function partAddedBy(sql: string): string | null {
   const column = /^\s*ALTER TABLE (\w+) ADD COLUMN (\w+)/i.exec(sql);
@@ -367,6 +399,9 @@ export function partAddedBy(sql: string): string | null {
     /^\s*CREATE (?:UNIQUE )?(?:TABLE|INDEX|TRIGGER) IF NOT EXISTS (\w+)/i.exec(sql)?.[1] ?? null
   );
 }
+
+/** Whether a step only makes queries faster. To make an index can need room, or fail on a damaged text. */
+export const isForSpeed = (sql: string) => /^\s*(CREATE|DROP) INDEX\b/i.test(sql);
 
 // The repair of already-ratcheted intervals is deliberately NOT here. It is
 // keyed to an `app_flags` row rather than `PRAGMA user_version`, and the flag is

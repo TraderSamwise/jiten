@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * JTN-39: a book that ships its own ruby is given to the page whole, so the only
- * place known for it is the one the page reported.
+ * A book that ships its own ruby: its places (JTN-39), its readings, and that the page gets it in
+ * pieces like any other (JTN-328).
  */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -12,7 +12,7 @@ vi.mock("react-native", () => ({
   Dimensions: { get: () => ({ width: 390, height: 844 }) },
 }));
 
-import type { ReaderBookSource } from "./backend";
+import type { ReaderBookSource, ReaderSqlDb } from "./backend";
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
 
@@ -72,15 +72,27 @@ function pageText(html: string, { hidden }: { hidden: boolean }) {
   return root.textContent!;
 }
 
-const configOf = (html: string, field: string) =>
-  Number(new RegExp(`__READER_CONFIG__=\\{[^<]*?\\b${field}:([\\d.]+)`).exec(html)![1]);
+/** That the page has the beginning of the book, character for character. */
+function expectStartOf(rawContent: string, html: string, options: { hidden: boolean }) {
+  const shown = pageText(html, options);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown).toBe(pageText(rawContent, options).slice(0, shown.length));
+}
+
+const configOf = (html: string, field: string): number =>
+  JSON.parse(/id="reader-config">(.*?)<\/script>/.exec(html)![1])[field];
 
 afterEach(cleanup);
 
 /** One row of the library, and the reader opened on it as often as asked. */
 function library(
   row: Partial<ReaderBookRecord> = {},
-  { settings = SETTINGS, pins = new Map<string, string>() } = {},
+  {
+    settings = SETTINGS,
+    pins = new Map<string, string>(),
+    dictDb = null as ReaderSqlDb | null,
+    onWarning = (_: string) => {},
+  } = {},
 ) {
   const book: ReaderBookRecord = {
     id: "b1",
@@ -103,6 +115,7 @@ function library(
     },
   };
   const backend = {
+    dictDb,
     furiganaPins: {
       list: async () => pins,
       set: async () => {},
@@ -121,6 +134,7 @@ function library(
         settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
+        onMissingCapabilityWarning: onWarning,
       }),
     );
     const posted: Posted[] = [];
@@ -370,9 +384,9 @@ describe("a book that ships its own ruby, with all furigana off", () => {
     const html = reader.hook.result.current.html!;
     const raw = html.slice(html.indexOf('<div id="raw"'), html.indexOf('<div id="content"'));
     expect(raw).not.toMatch(/<\/?(ruby|rb|rt)\b/);
-    expect(pageText(html, { hidden: false })).toBe(pageText(rawContent, { hidden: false }));
+    expectStartOf(rawContent, html, { hidden: false });
     // The page counts places in this, so it is the same with furigana on and off.
-    expect(pageText(html, { hidden: true })).toBe(pageText(rawContent, { hidden: true }));
+    expectStartOf(rawContent, html, { hidden: true });
   });
 
   test("opens a book with thousands of ruby words at once", async () => {
@@ -384,13 +398,51 @@ describe("a book that ships its own ruby, with all furigana off", () => {
   });
 
   test("still shows a reading the reader pinned, and no other", async () => {
-    const rawContent = CONTENT + CONTENT.replace(/親譲/g, "無闇").replace(/おやゆず/g, "むやみ");
+    const other = CONTENT.replace(/親譲/g, "無闇").replace(/おやゆず/g, "むやみ");
+    const rawContent = (
+      CONTENT.slice(0, CONTENT.length / 80) + other.slice(0, CONTENT.length / 80)
+    ).repeat(80);
     const pins = new Map([["親譲", "おやゆずり"]]);
     const reader = await library({ rawContent }, { settings: NO_FURIGANA, pins }).open();
     const html = reader.hook.result.current.html!;
     const readings = new Set(Array.from(html.matchAll(/<rt>(.*?)<\/rt>/g), (match) => match[1]));
     expect(readings).toEqual(new Set(["おやゆずり"]));
-    expect(pageText(html, { hidden: true })).toBe(pageText(rawContent, { hidden: true }));
+    expect(pageText(html, { hidden: false })).toContain("無闇");
+    expectStartOf(rawContent, html, { hidden: true });
+  });
+});
+
+describe("the dictionary is asked for no reading in a book that ships its own", () => {
+  const asked = vi.fn(async () => []);
+  const dictDb = { getAllAsync: asked, getFirstAsync: async () => null } as ReaderSqlDb;
+  const everyReading = {
+    ...SETTINGS,
+    readerCounterFurigana: true,
+    readerNameFurigana: true,
+    furiganaRuleLevels: {
+      ...SETTINGS.furiganaRuleLevels,
+      matchAnyKanji: { ...NO_LEVELS, n1: true },
+    },
+  };
+
+  test("on opening it, or as the settings change", async () => {
+    const settings = { ...everyReading };
+    const reader = await library({}, { dictDb, settings }).open();
+    settings.readerCounterFurigana = false;
+    await act(async () => reader.hook.rerender());
+    expect(reader.reloads()).toHaveLength(1);
+    expect(asked).not.toHaveBeenCalled();
+    // The control: it is asked for a book without.
+    const rawContent = "親譲りの無鉄砲で";
+    const other = library({ source: "import", rawContent }, { dictDb, settings: everyReading });
+    await other.open();
+    expect(asked).toHaveBeenCalled();
+  });
+
+  test("so nobody is told that it is missing", async () => {
+    const onWarning = vi.fn();
+    await library({}, { settings: everyReading, onWarning }).open();
+    expect(onWarning).not.toHaveBeenCalled();
   });
 });
 
@@ -403,6 +455,6 @@ describe("a pinned reading in a book that ships its own ruby", () => {
     const reader = await library({}, { pins }).open();
     const html = reader.hook.result.current.html!;
     expect(html).not.toContain("<rt>おやゆず</rt>");
-    expect(pageText(html, { hidden: true })).toBe(pageText(CONTENT, { hidden: true }));
+    expectStartOf(CONTENT, html, { hidden: true });
   });
 });

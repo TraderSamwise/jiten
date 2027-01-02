@@ -1,14 +1,20 @@
 import type * as SQLite from "expo-sqlite";
 import type { Frames } from "@/db/course";
+import { takeListsOfCloud } from "@/db/built-in-lists";
+import { hasColumn } from "@/db/dictionary-columns";
+import { listLevelIn } from "@/db/kanji-search";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isUpToDate } from "@/db/user-migrations";
 import { dropDoubledWords } from "@/lib/doubled-words";
+import { IS_SPARE_CARD } from "@/lib/list-order";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
+import { inTurn } from "@/lib/study-place";
 import { RTK_LESSON_COUNT } from "./rtk-course";
 
 const FLAG_KEY = "default_lists_seeded_v3";
 const VOCAB_FLAG_KEY = "default_vocab_lists_seeded_v2";
+const WORD_ORDER_FLAG_KEY = "vocab_lists_by_rank";
 const BOOK_FLAG_KEY = "default_book_seeded";
 
 /**
@@ -66,21 +72,44 @@ const BUILT_IN_NAMES = new Map(
     ...Array.from({ length: RTK_LESSON_COUNT }, (_, i) => `RTK Lesson ${i + 1}`),
   ].map((name) => [makeDefaultListId(name), name]),
 );
+/** The lists whose words go by their level in the dictionary. */
+export const JLPT_LIST_IDS = [
+  ...KANJI_LIST_DEFS.filter(({ column }) => column === "jlpt_level"),
+  ...VOCAB_LIST_DEFS,
+].map(({ name }) => makeDefaultListId(name));
+
 /** The name of a built-in list, or undefined if that is no id of one. */
 export const builtInListName = (id: string) => BUILT_IN_NAMES.get(id);
+
+/** As a learner goes through them: the easiest level first, then the grades, then the lessons. */
+const LEARNING_ORDER = [
+  ...new Set([
+    ...[5, 4, 3, 2, 1].flatMap((level) => [`JLPT N${level} Words`, `JLPT N${level} Kanji`]),
+    ...BUILT_IN_NAMES.values(),
+  ]),
+];
+export const inLearningOrder = <T extends { name: string }>(lists: T[]): T[] =>
+  LEARNING_ORDER.flatMap((name) => lists.filter((list) => list.name === name)).concat(
+    lists.filter((list) => !LEARNING_ORDER.includes(list.name)),
+  );
 
 /** Built-in lists of these names, and whether the id is the one `makeDefaultListId()` gives. */
 const NAMED = "is_default = 1 AND name IN (SELECT value FROM json_each(?))";
 const HAS_FIXED_ID = "id = 'default-' || replace(lower(name), ' ', '-')";
 
 /**
- * Take the words out of these lists. The list itself stays, with its settings, its
- * cards and the user's place, unless its id is from before they were fixed. One the
- * user deleted is made anew, without the place, and dated so that a backup's wins.
+ * Make room for these lists. One that is there stays, with its settings, its cards, the user's
+ * place and its words, as the place is a number of them. One the user deleted is made anew,
+ * without the place, and dated so that a backup's wins. One with an id from before they were
+ * fixed goes. A lesson not begun here is filled anew: the course can have put some kanji in it
+ * before the others, and its order never changes.
  */
 async function clearDefaultLists(userDb: WrappedUserDb, names: string): Promise<void> {
   await userDb.runAsync(
-    `DELETE FROM list_entries WHERE list_id IN (SELECT id FROM lists WHERE ${NAMED})`,
+    `DELETE FROM list_entries WHERE list_id IN (SELECT id FROM lists WHERE ${NAMED})
+       AND (deleted_at IS NOT NULL OR list_id IN (
+         SELECT id FROM lists WHERE deleted_at IS NOT NULL OR NOT ${HAS_FIXED_ID}
+           OR (study_position = 0 AND name LIKE 'RTK Lesson %')))`,
     [names],
   );
   await userDb.runAsync(
@@ -97,10 +126,11 @@ interface ListContents {
 }
 
 /**
- * Whole or not at all, or a list cut short would pass for complete. In few statements: each
- * goes to and from a worker on web, and the page is busy with the first downloads meanwhile.
+ * Makes these lists, and adds at the end of those that are there what they lack. Whole or not at
+ * all, or a list cut short would pass for complete. In few statements: each goes to and from a
+ * worker on web, and the page is busy with the first downloads meanwhile.
  */
-async function replaceLists(
+async function makeLists(
   userDb: WrappedUserDb,
   flagKey: string,
   cleared: string[],
@@ -115,7 +145,7 @@ async function replaceLists(
     )
     // Numbered, as a thousand are made in a millisecond, and one with a taken id is left out.
     .map((entry, n) => [generateId() + n.toString(36), ...entry]);
-  await writeForSure(userDb, async (tx) => {
+  const make = async (tx: WrappedUserDb) => {
     await clearDefaultLists(tx, JSON.stringify(cleared));
     await tx.runAsync(
       `INSERT OR IGNORE INTO lists (id, name, is_default, created_at, updated_at)
@@ -123,13 +153,23 @@ async function replaceLists(
       [now, now, JSON.stringify(heads)],
     );
     await tx.runAsync(
-      `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
-       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'),
-         json_extract(value, '$[3]'), json_extract(value, '$[4]'), ? FROM json_each(?)`,
-      [now, JSON.stringify(entries)],
+      `WITH there AS (
+         SELECT list_id, MAX(COALESCE(position, -1)) + 1 AS words FROM list_entries GROUP BY list_id),
+       wanted AS (
+         SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS list_id,
+           json_extract(value, '$[2]') AS entry_id, json_extract(value, '$[3]') AS kanji_literal,
+           json_extract(value, '$[4]') AS place FROM json_each(?))
+       INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+       SELECT id, list_id, entry_id, kanji_literal, COALESCE(words, 0) + place, ?
+       FROM wanted LEFT JOIN there USING (list_id)
+       WHERE words IS NULL OR (list_id, entry_id, COALESCE(kanji_literal, '')) NOT IN (
+         SELECT list_id, entry_id, COALESCE(kanji_literal, '') FROM list_entries)`,
+      [JSON.stringify(entries), now],
     );
+    await takeListsOfCloud(tx);
     await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [flagKey]);
-  });
+  };
+  await inTurn(() => writeForSure(userDb, make));
 }
 
 /**
@@ -184,7 +224,7 @@ async function seedDefaultLists(
     onMaking?.();
     // Also those without kanji: JLPT levels changed in v18
     const names = KANJI_LIST_DEFS.map((def) => def.name);
-    await replaceLists(userDb, FLAG_KEY, names, await readKanjiLists(dictDb));
+    await makeLists(userDb, FLAG_KEY, names, await readKanjiLists(dictDb));
     // With no such kanji in the dictionary there is nothing to remake.
     seeded = !kanjiFlag || (await haveLists(userDb, KANJI_LIST_DEFS));
   }
@@ -198,9 +238,15 @@ async function seedDefaultLists(
     onMaking?.();
     // Also those without words: JLPT levels changed in v19
     const names = VOCAB_LIST_DEFS.map((def) => def.name);
-    await replaceLists(userDb, VOCAB_FLAG_KEY, names, await readVocabLists(dictDb));
+    await makeLists(userDb, VOCAB_FLAG_KEY, names, await readVocabLists(dictDb));
     seeded ||= !vocabFlag || (await haveLists(userDb, VOCAB_LIST_DEFS));
   }
+
+  const orderFlag = await userDb.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_flags WHERE key = ?",
+    [WORD_ORDER_FLAG_KEY],
+  );
+  if (!orderFlag && (await hasRanks(dictDb))) await orderUntouchedLists(userDb, dictDb);
 
   // Seed RTK lesson lists (separate flag)
   if (frames && (await seedRtkLessonsIfNeeded(userDb, frames, onMaking))) seeded = true;
@@ -208,27 +254,89 @@ async function seedDefaultLists(
   return seeded;
 }
 
-const readKanjiLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
-  Promise.all(
+async function readKanjiLists(dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> {
+  const level = await listLevelIn(dictDb);
+  return Promise.all(
     KANJI_LIST_DEFS.map(async ({ name, column, value }) => ({
       name,
       rows: await dictDb.getAllAsync<{ literal: string }>(
-        `SELECT literal FROM kanji_characters WHERE ${column} = ? ORDER BY frequency_rank IS NULL, frequency_rank`,
+        `SELECT literal FROM kanji_characters WHERE ${column === "grade" ? column : level} = ?
+         ORDER BY frequency_rank IS NULL, frequency_rank`,
         [value],
       ),
     })),
   );
+}
 
-const readVocabLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
-  Promise.all(
+/** Dictionaries before version 31 only know how short a word is. */
+const hasRanks = (dictDb: SQLite.SQLiteDatabase) => hasColumn(dictDb, "entries", "list_rank");
+
+async function readVocabLists(dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> {
+  const rank = (await hasRanks(dictDb)) ? "list_rank IS NULL, list_rank, " : "";
+  return Promise.all(
     VOCAB_LIST_DEFS.map(async ({ name, jlptLevel }) => ({
       name,
       rows: await dictDb.getAllAsync<{ id: number }>(
-        `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY priority DESC`,
+        `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY ${rank}priority DESC`,
         [jlptLevel],
       ),
     })),
   );
+}
+
+/** The words of a dictionary with the level and the place that they have in it. */
+const RANKED = `ranked AS MATERIALIZED (
+  SELECT CAST(json_extract(value, '$[0]') AS INTEGER) AS entry_id,
+    json_extract(value, '$[1]') AS level, key AS place FROM json_each(?))`;
+
+/**
+ * Word lists that nobody has begun or set up, with the words they were made with: in such a one
+ * every word is live and has a rank. The others keep their order, as the place is a number of words.
+ */
+const UNTOUCHED_WORD_LISTS = `WITH ${RANKED} SELECT id FROM lists
+  WHERE id IN (SELECT value FROM json_each(?))
+    AND study_position = 0 AND configured = 0 AND updated_at = created_at
+    AND NOT EXISTS (SELECT 1 FROM srs_cards WHERE list_id = lists.id
+      AND (state != 0 OR simple_stage IS NOT NULL))
+    AND NOT EXISTS (SELECT 1 FROM list_entries LEFT JOIN ranked USING (entry_id)
+      WHERE list_id = lists.id AND (deleted_at IS NOT NULL OR place IS NULL))`;
+
+/**
+ * Once, brings the word lists that were made with an older dictionary into the order of this one.
+ * A word that has another level now stands behind the others, as no list loses a word.
+ */
+async function orderUntouchedLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDatabase) {
+  const words = await dictDb.getAllAsync<{ id: number; jlpt_level: number | null }>(
+    "SELECT id, jlpt_level FROM entries WHERE list_rank IS NOT NULL ORDER BY list_rank",
+  );
+  const ranked = JSON.stringify(words.map(({ id, jlpt_level }) => [id, jlpt_level]));
+  const wordLists = JSON.stringify(VOCAB_LIST_DEFS.map(({ name }) => makeDefaultListId(name)));
+  await writeForSure(userDb, async (tx) => {
+    const untouched = await tx.getAllAsync<{ id: string }>(UNTOUCHED_WORD_LISTS, [
+      ranked,
+      wordLists,
+    ]);
+    const lists = JSON.stringify(untouched.map(({ id }) => id));
+    await tx.runAsync(
+      `WITH ${RANKED}, ordered AS (
+         SELECT id, ROW_NUMBER() OVER (PARTITION BY list_id
+           ORDER BY list_id IS NOT 'default-jlpt-n' || level || '-words', place) - 1 AS place
+         FROM list_entries JOIN ranked USING (entry_id)
+         WHERE list_id IN (SELECT value FROM json_each(?)))
+       UPDATE list_entries SET position = ordered.place FROM ordered
+       WHERE ordered.id = list_entries.id AND position IS NOT ordered.place`,
+      [ranked, lists],
+    );
+    // New cards are asked in the order in which they were made. The next session makes them anew.
+    await tx.runAsync(
+      `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?)) AND ${IS_SPARE_CARD}`,
+      [lists],
+    );
+    await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [
+      WORD_ORDER_FLAG_KEY,
+    ]);
+  });
+}
 
 function rtkLists(frames: Frames): ListContents[] {
   const lessons = Array.from({ length: RTK_LESSON_COUNT }, (_, i) => ({
@@ -297,6 +405,6 @@ export async function seedRtkLessonsIfNeeded(
   onMaking?.();
 
   const names = lists.map(({ name }) => name);
-  await replaceLists(userDb, RTK_FLAG_KEY, names, lists);
+  await makeLists(userDb, RTK_FLAG_KEY, names, lists);
   return true;
 }

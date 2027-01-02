@@ -16,10 +16,11 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 
 ## Files
 
-| File               | Description                                          |
-| ------------------ | ---------------------------------------------------- |
-| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries) |
-| `jlpt-audit-*.csv` | Audit override records with reasoning                |
+| File               | Description                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries)                                            |
+| `jlpt-audit-*.csv` | Audit override records with reasoning                                                           |
+| `word-sets.csv`    | Words that the word lists keep together, in this order, where they stand at the latest, and why |
 
 ## File format
 
@@ -84,13 +85,17 @@ A later round, `jlpt-audit-reading.csv`, takes back three judgements that were m
 Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after Waller and the audit. That gave 1,010 words a basic level that no list gives them, 部隊 and 兵 among them. Measured on the 7,212 words that Waller has, the frequency estimate is two levels or more off for 27%. So all of them were read one by one, as a learner meets them and not by rank, and are in `jlpt-audit-frequency.csv`:
 
 - **First the 484** that the word index of [Tatoeba](https://tatoeba.org/downloads) (CC BY 2.0 FR, used to find them, not copied) has two levels or more harder. エアコン and 迷う stay basic, 部隊, 騎士 and 陛下 do not. With them 殊勝, which came before 首相 for しゅしょう, and two words that go with others.
-- **Then the other 524.** Of these 393 are harder now, 123 stay, and 8 are easier, each with its reason: 日本語 and 日本人 are of the first weeks. With them 軌跡 and 使者, which came before 奇跡 and 死者 in kana.
+- **Then the other 524.** Of these 392 are harder now, 124 stay, and 8 are easier, each with its reason: 日本語 and 日本人 are of the first weeks. Two of the 124, 有難うございます and さよなら, became easier after that, as [greetings](#greetings). With them 軌跡 and 使者, which came before 奇跡 and 死者 in kana.
 - **Where in doubt, one level harder** rather than three. Partners are alike: 前方 and 後方, 可能 and 可能性, 三人 and 四人.
-- **A level also orders words of one spelling.** At N2 主 ぬし lost its furigana to しゅ, at N3 市場 しじょう to いちば, and 脅かす おびやかす to おどかす. So ぬし is N3, and the other two stay N4, though 脅かす is harder. They can get their own level once the order no longer goes by it.
+- **A level also orders words of one spelling.** At N2 主 ぬし lost its furigana to しゅ, at N3 市場 しじょう to いちば, and 脅かす おびやかす to おどかす. And at N3 捲る めくる lost it to まくる, also of a page. So ぬし is N3, and the other three stay N4, though 脅かす and めくる are harder. They can get their own level once the order no longer goes by it.
 - **The reader takes a verb of N5 or N4 as basic behind a particle** (`isBasicVerb` in `lookup.ts`), and 176 verbs and adjectives are no longer that. In made-up sentences 彼女はなじむ gives はなじ, 鼻血, then. But pages write these in kanji: of 2,325 places in Tatoeba and old books with such a verb in kana behind a particle, two get a wrong word, くだすった and うすれて, and one a better one.
 - **A second reader** judged 100 words of each part without seeing a level. Of the first 53 were the same and 47 one apart, of the second 83 and 17. They then read all of them, and most of what they would change was taken in.
 
 `jlpt-audit-frequency.csv` also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
+
+#### Greetings
+
+Waller's lists have おはよう, こんばんは, さようなら and お願いします at N2 and ありがとう at N3, though every course begins with them. So `jlpt-audit-greetings.csv` puts 24 greetings of the first weeks at N5, each in all its forms that are listed, おはよう and おはようございます, and よろしくお願いします, which goes with はじめまして. Only よろしくお願いいたします stays at N3 and 誠にありがとうございます at N2, as in notices and letters. 行ってらっしゃい, おかえり, かしこまりました and おめでとう are N4. ごめんなさい has no level, as JMdict does not mark it as common, but ごめん has.
 
 #### Everyday words that frequency had made too hard
 
@@ -166,19 +171,107 @@ If you have the Jiten source code:
 yarn build:jlpt
 ```
 
-`.cache/` needs the English file of [jmdict-simplified](https://github.com/scriptin/jmdict-simplified/releases), which `yarn build:db` downloads. Take release `3.6.2+20260202123847`, the one the published dictionary was built from: with a later one entries come and go.
+The words are those of one release of [jmdict-simplified](https://github.com/scriptin/jmdict-simplified/releases), the one the published dictionary was built from: `JMDICT_RELEASE` in `scripts/lib/jmdict-release.ts`. This command and `yarn build:db` download it.
+
+To raise it, which no change of the dictionary needs:
+
+1. Change that line, and run `yarn check:jmdict`. It names every common word that has no level in this list yet, and every word of the list that is not in the new release. `yarn build:db` stops at the same check before it deletes anything.
+2. Read both. With the release of 28 December 2026 it is 117 words without a level, such as お得 and お客, and 3 that are gone. Of all entries, common or not, 84 are gone and 4,606 new: a word that a user has saved can be among the 84.
+3. Carry the entries that are gone over from the published dictionary, so that no saved word loses its entry. The build does not do that yet: it comes with the first newer release.
+4. Run `yarn build:jlpt`, which gives the new words their level, and read how the others change. It stops at an audited word that is gone, with that release 就いて (1854750): its row in `jlpt-audit-frequency.csv` has to go first.
 
 The command downloads the Waller CSVs and frequency data (cached in `.cache/`), loads audit override files from `data/jlpt-audit-*.csv`, and writes `data/jlpt-words.csv`.
 
 The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild moves some ranks and a few levels at the edge of N3, N2 and N1. For an audit alone, run the script before and after with the same `.cache/`, and take over only the levels that differ. The ranks in the file are those of December 2026.
 
-Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [dictionary 28](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` and `jlpt-audit-greetings.csv` change has none: it comes with [the published dictionary from version 30 on](../docs/ARCHITECTURE.md#jlpt-levels). A change after that needs a step of its own. The copy of the list in the jiten-data repository is updated by hand.
+
+### The order of the word lists
+
+It goes by the ranking above and by how often Tatoeba has a word, which is in the column `tatoeba` of [`word-frequency.csv`](#word-frequency-word-frequencycsv).
+
+How the order is made from them is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
 
 ## License
 
+- **Tatoeba counts**: counted in the sentences and the index of [Tatoeba](https://tatoeba.org), CC BY 2.0 FR
 - **JMdict data**: CC-BY-SA 4.0 (Electronic Dictionary Research and Development Group)
 - **Waller JLPT vocab**: via [mjuhanne/yomichan-jlpt-vocab](https://github.com/mjuhanne/yomichan-jlpt-vocab)
 - **JPDB frequency data**: from [jpdb.io](https://jpdb.io) via [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)
+- **This derived list**: CC-BY-SA 4.0
+
+---
+
+# Word frequency (`word-frequency.csv`)
+
+How common each word of `jlpt-words.csv` is. Built into the column `entries.frequency` of the
+dictionary, by which search results and the words of a tap in kana are ordered.
+
+| Column      | Description                                                                      |
+| ----------- | -------------------------------------------------------------------------------- |
+| `jmdict_id` | JMdict entry sequence ID                                                         |
+| `kanji`     | Primary kanji form (empty for kana-only words)                                   |
+| `reading`   | Primary kana reading                                                             |
+| `tatoeba`   | How often Tatoeba's index has the word by itself                                 |
+| `frequency` | 650 for the most common word to 50 for the rarest, in hundredths of a JLPT level |
+
+## Why it exists
+
+The JLPT level stood in for it, and says how hard a word is rather than how common: 漢字 is N5 and
+感じ N3, but かんじ is mostly 感じ. The scale is that of the levels, so that it can stand in their
+place: as many words are at 450 and above as N5 has, at 350 and above as N5 and N4 have, and so on.
+
+## How it is made
+
+A word has a place in three orders, and goes by the mean of the logarithms of the places:
+
+| Weight | Order                                                                                 |
+| ------ | ------------------------------------------------------------------------------------- |
+| 1/2    | its uses in the Japanese index of Tatoeba, where people chose the word for each piece |
+| 1/4    | `frequency_rank` of `jlpt-words.csv`, mostly novels and games                         |
+| 1/4    | its JLPT level                                                                        |
+
+Each is wrong in its own way. Tatoeba has 弾く 218 times and 引く 83, novels have 部隊 before 舞台, and
+the level is for learners. Tatoeba alone, or only the first two, break more first answers than all
+three do, see [reader-lookup-decisions.md](../docs/reader-lookup-decisions.md).
+
+- **A suffix does not count as the word.** 易い is in the index 161 times, 148 of them as in 食べやすい,
+  which would put it before 安い. So a word that is also a suffix is left out right behind the stem of a
+  verb. Behind a noun it counts, as 先生 of 田中先生 is the word, and a verb always does, as 始める of
+  食べ始める, but not 得る うる of なり得る, which inflects as verbs did of old. What is never anything else
+  counts everywhere, as たい, にくい and っ放し.
+- **Of several words with one spelling** the one counts that the sentence has in kana: 居る is いる where it
+  says いた, and 先 is さっき where it says that. Without that it is the common one, then the one usually spelled so, 歯 は and not よわい, which
+  is 齢, then the easiest, then the more frequent in the ranking. 博士 counts for はかせ.
+- **Words without a level have no frequency**, and stay behind all that have one.
+- **The word lists go by the same counts**, see [the order of the word lists](#the-order-of-the-word-lists).
+- The counts say little where they are small. 6,319 of the 22,590 words have none and go by the other
+  two.
+
+## Regenerating
+
+```bash
+yarn build:word-freq <folder> <day>   # counts Tatoeba anew
+yarn build:word-freq                  # after a change of a level, with the counts there are
+```
+
+`<folder>` holds `jpn_indices.csv` and `jpn_sentences.tsv`, unpacked from
+[tatoeba.org/downloads](https://tatoeba.org/downloads). `assets/dictionary.db` is needed to know which
+entry a word of the index is. The file was made from the download of 29 December 2026, the same as
+`word-costs.ts` of the reader (152,364 sentences, sha256):
+
+```
+e66508b18dcab23fa5f8f0fdd5963a8b6586fd3ef16264a5ca23968cb94c1725  jpn_indices.csv
+481fdd772754c030b4f6b051c4b5d6e7341a3bf065fa40a6c2c6ca0878f6b097  jpn_sentences.tsv
+```
+
+A test fails if the file no longer fits `jlpt-words.csv`. It reaches the app with a published
+dictionary only, by version 32.
+
+## License
+
+- **Tatoeba**: [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/), sentences and index by the contributors of [tatoeba.org](https://tatoeba.org)
+- **The other two orders**: see [the JLPT word list](#license)
 - **This derived list**: CC-BY-SA 4.0
 
 ---
@@ -203,19 +296,65 @@ Notes:
 - **Source data is proprietary** (RTK app / Heisig keywords). The raw DB is not
   committed; only this derived artifact is.
 
-## Strokes-tier augmentation (`kanji_primitives`, `primitives`, `keyword_synonyms`)
+## The course file (`dictionary-course.db`)
 
-`yarn build:strokes-primitives` folds the RTK decomposition (`kanji_primitives`,
-`primitives`) into `assets/dictionary-strokes.db`, and `yarn build:keyword-synonyms`
-adds a `keyword_synonyms(keyword, synonym)` map — WordNet synonyms for every RTK
-keyword (e.g. `house → home, dwelling`). This lets the semantic auto-linker match a
-user's story words against a kanji's primitive keywords **offline**, without the
-117MB extended tier. Both run automatically inside `yarn build:db`. Synonyms are
-intentionally broad (no gloss-vocab filter) since they are matched against arbitrary
-user wording.
+The number, keyword and lesson of each kanji (`frames`), the RTK decomposition
+(`kanji_primitives`, `primitives`) and a `keyword_synonyms(keyword, synonym)` map: WordNet
+synonyms for every RTK keyword (e.g. `house → home, dwelling`). With the map the semantic
+auto-linker matches a user's story words against a kanji's primitive keywords **offline**,
+without the 117MB extended tier. Synonyms are intentionally broad (no gloss-vocab filter)
+since they are matched against arbitrary user wording.
 
-After running either, the rebuilt strokes DB **and** `dict-manifest.json`
-(`strokes.version` + `sizeBytes`) must be published together.
+`yarn build:course` made the file out of the dictionary and the strokes database, which had
+these before. From then on patch it: `yarn build:course-primitives` puts
+`rtk-primitives.json` into it anew, and `yarn build:keyword-synonyms` the synonyms. After
+either, the file **and** `dict-manifest.json` (`course.version` + `sizeBytes`) must be
+published together.
+
+---
+
+# Counters of nouns (`noun-counters.csv`)
+
+Which counters (助数詞) a noun is counted with: 犬 with 匹, ビール with 杯 and 本. 861 pairs for 742 nouns. Built into the
+table `noun_counters` of the dictionary, for the word pages and the counter pages.
+
+| Column       | Description                                                                   |
+| ------------ | ----------------------------------------------------------------------------- |
+| `jmdict_id`  | JMdict entry sequence ID of the noun                                          |
+| `noun`       | One of its spellings, for people                                              |
+| `counter_id` | `counter_id` in `counter_readings` of the extended data                       |
+| `counter`    | The counter as it is written there: 丁 is also 挺, and 編 is 篇               |
+| `place`      | 1 for the usual counter of the noun, 3 at most                                |
+| `source`     | Where the pair is found, `+` between several, or `by hand` if in none of them |
+
+## How it is made
+
+No source is good enough by itself, so they only gave the candidates, and every pair was read:
+
+| Source       | What was taken                                                                                                        | Pairs here |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `wikipedia`  | the list in the article [助数詞](https://ja.wikipedia.org/wiki/%E5%8A%A9%E6%95%B0%E8%A9%9E) of the Japanese Wikipedia | 65         |
+| `wiktionary` | the mark `count=` of the nouns in the English [Wiktionary](https://en.wiktionary.org/)                                | 143        |
+| `tatoeba`    | the noun beside a number with the counter, 本を三冊 or 三冊の本, in the sentences of [Tatoeba](https://tatoeba.org/)  | 242        |
+| `aozora`     | the same in 100 books of [Aozora Bunko](https://www.aozora.gr.jp/)                                                    | 106        |
+| `by hand`    | everyday nouns, five in six of them N5 to N3, for which none of these has the counter                                 | 442        |
+
+- **The sources err.** Of 174 pairs of Wiktionary six were wrong, such as コッペパン with 斤. Counting alone is worse:
+  a number stands beside many nouns that it does not count, as in 仕事は三人で.
+- **Only what a learner can copy.** Correct but rare pairs are left out, 駕籠 with 挺 and 魚 with 喉. 兎 with 羽 is in, behind
+  匹, since every learner is taught it.
+- **Two readers.** The second saw only the nouns, their meanings and the counters. Eight pairs on which the two differed
+  are out, such as 電車 with 両, which counts its cars, and six nouns have the order of the second. Both readers were
+  language models. **No native speaker has read the list.**
+- **つ is not in it**, and so neither is 部屋, for which no other counter here is usual.
+
+It reaches the app with a published dictionary only, by version 33.
+
+## License
+
+- **Wikipedia and Wiktionary**: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), by their contributors
+- **Tatoeba**: [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/), sentences by the contributors of [tatoeba.org](https://tatoeba.org)
+- **This list**: CC-BY-SA 4.0
 
 ---
 
@@ -268,11 +407,15 @@ shared names and fall on no particular reading.
 ## What the counts are not
 
 **Undercounts, not probabilities.** A fifth of the input finds no consistent
-split and contributes nothing. Two consequences, both load-bearing:
+split and contributes nothing. Three consequences, all load-bearing:
 
 - **Never compare counts across spellings.** 高遠's 4 and 洋子's 267 say nothing
   about each other. The reader uses them only to order readings of one spelling.
-  Name search orders its list by them, where a wrong count only moves a row.
+  Name search orders its list by them, where a wrong count only moves a row. The page of a name
+  does the same with the other spellings of its reading, and shows the first eight.
+- **Nor as parts of a whole.** A person with a name item is counted for it and for the reading of their
+  own, and an item with two readings counts for both: 飯塚 has いいずか 83 times by that alone. So the page
+  of a name shows no percentages, only which reading has three times as many as the next.
 - **Zero is not evidence against a reading**, only the absence of evidence —
   and most readings have none.
 

@@ -3,30 +3,15 @@ import { useFocusEffect } from "expo-router";
 
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
-import { loadUnitShapes } from "@/db/rtk-frames";
+import { unitShapes } from "@/db/rtk-frames";
 import { crownsFromProgress, loadCourseProgress } from "@/db/rtk-progress";
 import { addCrownedCards } from "@/db/missing-cards";
-import { pathSummary, type PathSummary, type UnitShape } from "@/lib/rtk-course";
-
-/**
- * The 56 unit shapes never change, so the path pays for them once per database.
- * Keyed by the db object, so reopening it re-reads; and the mini and full
- * dictionaries agree on the shape anyway (both 56 units, 2,200 frames).
- */
-const shapeCache = new WeakMap<object, UnitShape[]>();
-
-async function unitShapes(dictDb: Parameters<typeof loadUnitShapes>[0]): Promise<UnitShape[]> {
-  const cached = shapeCache.get(dictDb);
-  if (cached) return cached;
-  const shapes = await loadUnitShapes(dictDb);
-  shapeCache.set(dictDb, shapes);
-  return shapes;
-}
+import { pathSummary, type PathSummary } from "@/lib/rtk-course";
 
 export interface RtkPath {
   /** null until the first load finishes. */
   summary: PathSummary | null;
-  /** No dictionary, or a dictionary with no RTK data: there is no course to show. */
+  /** The course is not there yet. `CourseNotReady` says why. */
   unavailable: boolean;
 }
 
@@ -36,26 +21,20 @@ export interface RtkPath {
  * path screen, which both state the same totals.
  */
 export function useRtkPath(): RtkPath {
-  const { dictDb } = useDatabase();
+  const frames = useDatabase().course?.frames;
   const userDb = useUserDb();
   const [summary, setSummary] = useState<PathSummary | null>(null);
 
   const refresh = useCallback(
     async (stillMounted: () => boolean = () => true) => {
-      if (!dictDb || !userDb) return;
-      const [shapes, progress] = await Promise.all([
-        unitShapes(dictDb),
-        loadCourseProgress(userDb),
-      ]);
-      await addCrownedCards(userDb, dictDb, progress.values()).catch((err) =>
+      if (!frames || !userDb) return;
+      const progress = await loadCourseProgress(userDb);
+      await addCrownedCards(userDb, frames, progress.values()).catch((err) =>
         console.warn("[learn] could not add the missing cards", err),
       );
-      // Filter before the summary, so the tiles and Continue cannot disagree
-      // about which units exist.
-      const real = shapes.filter((shape) => shape.nodeCount > 0);
-      if (stillMounted()) setSummary(pathSummary(real, crownsFromProgress(progress)));
+      if (stillMounted()) setSummary(pathSummary(unitShapes(frames), crownsFromProgress(progress)));
     },
-    [dictDb, userDb],
+    [frames, userDb],
   );
 
   useFocusEffect(
@@ -68,5 +47,5 @@ export function useRtkPath(): RtkPath {
     }, [refresh]),
   );
 
-  return { summary, unavailable: !dictDb || summary?.rows.length === 0 };
+  return { summary, unavailable: !frames };
 }

@@ -1,7 +1,9 @@
+import Database from "better-sqlite3";
 import { describe, test, expect, beforeEach, afterAll, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb } from "@/test/test-db";
-import { attemptBackup, importBackup } from "./data-backup";
+import { importBackup } from "./data-backup";
+import { attemptBackup } from "@/test/backup";
 import {
   seedDefaultBookIfNeeded,
   makeDefaultListId,
@@ -189,6 +191,40 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(flag).toBeTruthy();
   });
 
+  describe.each([
+    ["the website", () => createTestDb()],
+    ["a phone", () => createNativeTestDb()],
+  ])("on %s", (_, makeUserDb) => {
+    test.each([
+      ["the level of its own", true, { "N5 Kanji": "日", "N3 Kanji": "机英" }],
+      ["the level by words, before version 29", false, { "N5 Kanji": "日机", "N4 Kanji": "英" }],
+    ])("lists kanji by %s", async (_, hasColumn, expected) => {
+      const userDb = makeUserDb();
+      const dict = new Database(":memory:");
+      dict.exec(`CREATE TABLE entries (id INTEGER, common INTEGER, priority INTEGER, jlpt_level INTEGER);
+        CREATE TABLE kanji_characters (literal TEXT, grade INTEGER, jlpt_level INTEGER, frequency_rank INTEGER);
+        INSERT INTO kanji_characters VALUES ('日', NULL, 5, 1), ('机', NULL, 5, 2), ('英', NULL, 4, 3), ('嬉', NULL, NULL, 4);`);
+      if (hasColumn)
+        dict.exec(`ALTER TABLE kanji_characters ADD COLUMN jlpt_list_level INTEGER;
+          UPDATE kanji_characters SET jlpt_list_level = CASE literal WHEN '日' THEN 5 WHEN '嬉' THEN NULL ELSE 3 END`);
+      const dictDb = {
+        getAllAsync: async (sql: string, params: unknown[] = []) =>
+          dict.prepare(sql).all(...params),
+      } as unknown as SQLite.SQLiteDatabase;
+      await seedDefaultListsIfNeeded(userDb, dictDb);
+      const made = await userDb.getAllAsync<{ name: string; kanji: string }>(
+        `SELECT l.name, group_concat(e.kanji_literal, '') AS kanji FROM lists l
+         JOIN (SELECT * FROM list_entries ORDER BY position) e ON e.list_id = l.id
+         WHERE l.name LIKE 'JLPT%' GROUP BY l.id`,
+      );
+      expect(Object.fromEntries(made.map((l) => [l.name.replace("JLPT ", ""), l.kanji]))).toEqual(
+        expected,
+      );
+      dict.close();
+      userDb.close();
+    });
+  });
+
   test("is idempotent — second call returns false", async () => {
     const dictDb = createMockDictDb();
     const first = await seedDefaultListsIfNeeded(db, dictDb);
@@ -364,6 +400,30 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await seedDefaultListsIfNeeded(db, dictDb, course(2))).toBe(false);
   });
 
+  test.each([
+    ["in the order of the course if it was not begun", 0, ["c2", "c3"]],
+    ["at the end if it was", 1, ["c3", "c2"]],
+  ])("fills a lesson that Learn has put a kanji in, %s", async (_, place, kanji) => {
+    const id = makeDefaultListId("RTK Lesson 2");
+    await db.runAsync(
+      `INSERT INTO lists (id, name, is_default, study_position, created_at, updated_at)
+       VALUES (?, 'RTK Lesson 2', 1, ?, 'a', 'a')`,
+      [id, place],
+    );
+    await db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+       VALUES ('rtk-entry:2:c3', ?, 0, 'c3', 4, 'a')`,
+      [id],
+    );
+    await seedDefaultListsIfNeeded(db, dictDb, course(2));
+    expect(
+      await db.getAllAsync(
+        "SELECT kanji_literal FROM list_entries WHERE list_id = ? ORDER BY position",
+        [id],
+      ),
+    ).toEqual(kanji.map((kanji_literal) => ({ kanji_literal })));
+  });
+
   test("skips if flags already set", async () => {
     await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_lists_seeded_v3', '1')");
     await db.runAsync(
@@ -380,8 +440,8 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(lists).toHaveLength(0);
   });
 
-  test("cleans up old default lists before re-seeding", async () => {
-    // Simulate old default list that needs cleanup
+  test("drops a list with a random id, and leaves the words of one that is there", async () => {
+    // As after a refresh from the cloud, with a word that this dictionary lacks
     const now = new Date().toISOString();
     const oldListId = makeDefaultListId("JLPT N5 Kanji");
     await db.runAsync(
@@ -408,12 +468,6 @@ describe("seedDefaultListsIfNeeded", () => {
     );
     await seedDefaultListsIfNeeded(db, dictDb);
     expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: oldListId }]);
-    expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([]);
-
-    // Old entries should be cleaned up
-    const entries = await db.getAllAsync("SELECT id FROM list_entries WHERE list_id = ?", [
-      oldListId,
-    ]);
-    expect(entries).toHaveLength(0);
+    expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([{ id: "entry-1" }]);
   });
 });

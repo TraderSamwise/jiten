@@ -27,6 +27,29 @@ describe("nouns that score the same", () => {
     expect(order(words, "京")).toEqual(["京", "境", "今日", "経"]);
   });
 
+  it("go by how common they are, where the dictionary says it, and by the level in kanji", () => {
+    const words = [
+      { ...word("漢字", 5), frequency: 334 },
+      { ...word("感じ", 3), frequency: 427 },
+    ];
+    expect(order(words, "かんじ")).toEqual(["感じ", "漢字"]);
+    expect(order(words, "漢字")).toEqual(["漢字", "感じ"]);
+  });
+
+  it("go by it among verbs too, and trust it for a word whose level is wrong", () => {
+    const spring = { ...word("春", 5), frequency: 300 };
+    const stretch = { ...word("張る", 3, null, "v5r"), frequency: 400 };
+    expect(order([spring, stretch], "はる")).toEqual(["張る", "春"]);
+    expect(order([word("春", 5), word("張る", 3, null, "v5r")], "はる")).toEqual(["春", "張る"]);
+    const [troop, stage] = [word("部隊", 5), word("舞台", 3)];
+    expect(order([troop, stage], "ぶたい")).toEqual(["舞台", "部隊"]);
+    const counted = [
+      { ...stage, frequency: 300 },
+      { ...troop, frequency: 400 },
+    ];
+    expect(order(counted, "ぶたい")).toEqual(["部隊", "舞台"]);
+  });
+
   it("keep their place where they are as easy, and so does a cry", () => {
     expect(order([word("機会", 4), word("機械", 4)], "きかい")).toEqual(["機会", "機械"]);
     const cry = word("嗚呼", 1, null, "int");
@@ -148,7 +171,7 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
   it("leaves one kana alone, which is seldom a noun", async () => {
     const first = async (text: string, at: number) =>
       spelled((await smartLookupWithOffset(text, at, dict, ext))[0].entries)[0];
-    expect(await first("天は高き。", 3)).toBe("気");
+    expect(await first("天は青き。", 3)).toBe("青い");
     expect(await first("汝の爲まづ見よ。", 3)).not.toBe("魔");
   });
 

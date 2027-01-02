@@ -71,7 +71,7 @@ export function MnemonicText({
         }
         if (node.type === "self") {
           return (
-            <Text key={i} className="text-blue-500 font-semibold">
+            <Text key={i} className="text-link font-semibold">
               {selfKeyword ?? ""}
             </Text>
           );
@@ -92,12 +92,12 @@ export function MnemonicText({
           <>
             {node.label}
             {hasInline ? (
-              <Text className="text-green-700/70">
+              <Text className="text-success">
                 {" ("}
                 <PrimitiveGlyph
                   glyph={inlineGlyph}
                   displayGlyph={resolved.displayGlyph}
-                  className="text-green-700/70"
+                  className="text-success"
                 />
                 {")"}
               </Text>
@@ -105,11 +105,11 @@ export function MnemonicText({
           </>
         );
         return onPress ? (
-          <TextLink key={i} className="text-green-600" onPress={onPress}>
+          <TextLink key={i} className="text-success" onPress={onPress}>
             {shown}
           </TextLink>
         ) : (
-          <Text key={i} className="text-green-600">
+          <Text key={i} className="text-success">
             {shown}
           </Text>
         );

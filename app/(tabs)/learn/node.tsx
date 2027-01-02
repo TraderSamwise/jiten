@@ -11,6 +11,7 @@ import { MeetFrame } from "@/components/rtk/MeetFrame";
 import { LoadFailed } from "@/components/LoadFailed";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
@@ -23,7 +24,7 @@ import {
   loadPrimitivesForFrames,
   loadSimilarForFrames,
   loadStrokesForFrames,
-  loadUnitFrames,
+  unitFrames as framesOfUnit,
 } from "@/db/rtk-frames";
 import { awardCrown, getNodeProgress, markNodeSeen } from "@/db/rtk-progress";
 import type { KanjiPrimitive, StrokePath } from "@/db/types";
@@ -37,7 +38,9 @@ import {
   CROWN_MAX,
   nextCrown,
   nodeId,
+  nodeName,
   nodeRefFromParams,
+  spanOf,
   splitUnitIntoNodes,
   type CourseFrame,
 } from "@/lib/rtk-course";
@@ -58,11 +61,11 @@ import { dayResetHourAtom } from "@/stores/settings";
 
 const pieceCache = new WeakMap<object, AssemblePiece[]>();
 
-async function decoyPieces(strokesDb: Parameters<typeof loadDecoyPieces>[0]) {
-  const cached = pieceCache.get(strokesDb);
+async function decoyPieces(courseDb: Parameters<typeof loadDecoyPieces>[0]) {
+  const cached = pieceCache.get(courseDb);
   if (cached) return cached;
-  const loaded = await loadDecoyPieces(strokesDb);
-  pieceCache.set(strokesDb, loaded);
+  const loaded = await loadDecoyPieces(courseDb);
+  pieceCache.set(courseDb, loaded);
   return loaded;
 }
 
@@ -295,15 +298,15 @@ function ClozeStep({
   onDone: () => void;
   onUnaskable: () => void;
 }) {
-  const { strokesDb } = useDatabase();
+  const courseDb = useDatabase().course?.db;
   const { mnemonic, keyword, loaded } = useKanjiMnemonic(frame.literal);
   const [synonyms, setSynonyms] = useState<string[]>([]);
   const shown = keyword ?? frame.keyword;
 
   useEffect(() => {
-    if (!strokesDb || !shown) return;
+    if (!courseDb || !shown) return;
     let current = true;
-    getSynonymsForKeywordAsync(strokesDb, shown)
+    getSynonymsForKeywordAsync(courseDb, shown)
       .then((loaded) => {
         if (current) setSynonyms(loaded);
       })
@@ -313,7 +316,7 @@ function ClozeStep({
     return () => {
       current = false;
     };
-  }, [strokesDb, shown]);
+  }, [courseDb, shown]);
 
   // Until the note is read, `mnemonic` is null because nothing has been read —
   // and the drill would decide it has no story to cloze and skip itself.
@@ -341,16 +344,9 @@ function ClozeStep({
 
 export default function LearnNodeScreen() {
   const { unit, node } = useLocalSearchParams<{ unit?: string; node?: string }>();
-  const { dictDb, strokesDb, backgroundStatus } = useDatabase();
+  const { dictDb, strokesDb, course } = useDatabase();
   const userDb = useUserDb();
   const goBack = useSafeGoBack("/learn/rtk");
-  // The strokes tier opens in the background, and the primitives come with it.
-  // Generation does not need them — the server has the glyph origin and the
-  // crowd's hook — but it is worth the wait while they are actually coming.
-  const strokesState = backgroundStatus.find((item) => item.key === "strokes")?.state;
-  const strokesArriving =
-    !strokesDb &&
-    (strokesState === "pending" || strokesState === "downloading" || strokesState === "importing");
   const { markDirty } = useSync();
   // Held by the runner, not the step: the story cache and the node-ahead
   // prefetch have to outlive the frame that asked for the first story.
@@ -393,7 +389,7 @@ export default function LearnNodeScreen() {
   const lastResult = useRef<boolean | null>(null);
 
   useEffect(() => {
-    if (!ref || !dictDb || !userDb) return;
+    if (!ref || !course || !userDb) return;
     let current = true;
     // Clear first, so a param change cannot drill one node against another's frames.
     setFrames(null);
@@ -404,9 +400,10 @@ export default function LearnNodeScreen() {
     setPrimitives(new Map());
     setSimilar(new Map());
     setStrokes(new Map());
-    Promise.all([loadUnitFrames(dictDb, ref.unit), getNodeProgress(userDb, ref)])
-      .then(([unit, progress]) => {
+    getNodeProgress(userDb, ref)
+      .then((progress) => {
         if (!current) return;
+        const unit = framesOfUnit(course.frames, ref.unit);
         const loaded = splitUnitIntoNodes(unit)[ref.node] ?? [];
         setUnitFrames(unit);
         setFrames(loaded);
@@ -420,19 +417,31 @@ export default function LearnNodeScreen() {
     return () => {
       current = false;
     };
-  }, [dictDb, userDb, ref, attempt]);
+  }, [course, userDb, ref, attempt]);
 
   // All five decompositions up front: a story for the frame after this one
   // cannot be written without them.
   useEffect(() => {
+    if (!course || !frames?.length) return;
+    let current = true;
+    const literals = frames.map((frame) => frame.literal);
+    loadPrimitivesForFrames(course.db, literals)
+      .catch((err) => {
+        console.warn("[learn] could not load the decompositions", err);
+        return new Map<string, KanjiPrimitive[]>(literals.map((literal) => [literal, []]));
+      })
+      .then((byLiteral) => {
+        if (current) setPrimitives(byLiteral);
+      });
+    return () => {
+      current = false;
+    };
+  }, [course, frames]);
+
+  useEffect(() => {
     if (!strokesDb || !frames?.length) return;
     let current = true;
     const literals = frames.map((frame) => frame.literal);
-    loadPrimitivesForFrames(strokesDb, literals)
-      .then((byLiteral) => {
-        if (current) setPrimitives(byLiteral);
-      })
-      .catch((err) => console.warn("[learn] could not load the decompositions", err));
     loadStrokesForFrames(strokesDb, literals)
       .then((byLiteral) => {
         if (current) setStrokes(byLiteral);
@@ -446,11 +455,12 @@ export default function LearnNodeScreen() {
   // The option pool for the choice drills: each frame's lookalikes, plus the
   // whole unit for the handful of frames that have none.
   useEffect(() => {
-    if (!dictDb || !frames?.length || !ref) return;
+    if (!dictDb || !course || !frames?.length || !ref) return;
     let current = true;
     Promise.all([
       loadSimilarForFrames(
         dictDb,
+        course.frames,
         frames.map((frame) => frame.literal),
       ),
       loadGlyphOrigins(
@@ -472,10 +482,10 @@ export default function LearnNodeScreen() {
     return () => {
       current = false;
     };
-  }, [dictDb, frames, ref]);
+  }, [dictDb, course, frames, ref]);
 
-  // The strokes tier is a download, and may never arrive. Without it there are
-  // no components to tap, so the step leaves the pass instead of spinning.
+  // The strokes tier is a download, and may never arrive. Without it there is
+  // nothing to write after, so the step leaves the pass instead of spinning.
   const everHadStrokes = useRef(false);
   useEffect(() => {
     if (strokesDb) everHadStrokes.current = true;
@@ -487,16 +497,16 @@ export default function LearnNodeScreen() {
     if (strokesDb || everHadStrokes.current || !session) return;
     setSession((current) => {
       if (!current) return current;
-      return dropStep(dropStep(current, "assemble"), "write");
+      return dropStep(current, "write");
     });
   }, [strokesDb, session]);
 
   // Every identifiable component, once, as the assemble drill's decoys. The 868
   // rows never change, so the read is paid once per database rather than per node.
   useEffect(() => {
-    if (!strokesDb) return;
+    if (!course) return;
     let current = true;
-    decoyPieces(strokesDb)
+    decoyPieces(course.db)
       .then((loaded) => {
         if (current) setPieces(loaded);
       })
@@ -506,7 +516,7 @@ export default function LearnNodeScreen() {
     return () => {
       current = false;
     };
-  }, [strokesDb]);
+  }, [course]);
 
   /**
    * The crown, and the cards. Only once something was actually answered — a
@@ -688,7 +698,7 @@ export default function LearnNodeScreen() {
 
   const headerWith = (right: React.ReactNode) => (
     <View className="flex-row items-center justify-between px-4 py-2">
-      <Pressable onPress={goBack} className="p-2 active:opacity-70" accessibilityLabel="Leave node">
+      <Pressable onPress={goBack} className="p-2 active:opacity-70" accessibilityLabel="Close">
         <X size={24} className="text-foreground" />
       </Pressable>
       {right}
@@ -696,11 +706,7 @@ export default function LearnNodeScreen() {
   );
 
   const header = headerWith(
-    ref ? (
-      <Text className="text-xs text-muted-foreground">
-        Lesson {ref.unit} · node {ref.node + 1}
-      </Text>
-    ) : null,
+    ref ? <Text className="text-xs text-muted-foreground">Lesson {ref.unit}</Text> : null,
   );
 
   if (!ref) {
@@ -708,7 +714,9 @@ export default function LearnNodeScreen() {
       <CustomHeaderScreen>
         {header}
         <Centred>
-          <Text className="text-base text-muted-foreground">That is not a node of the course.</Text>
+          <Text className="text-base text-muted-foreground">
+            There is no such group of kanji in the course.
+          </Text>
         </Centred>
       </CustomHeaderScreen>
     );
@@ -720,6 +728,17 @@ export default function LearnNodeScreen() {
         {header}
         <Centred>
           <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />
+        </Centred>
+      </CustomHeaderScreen>
+    );
+  }
+
+  if (!course && !frames) {
+    return (
+      <CustomHeaderScreen>
+        {header}
+        <Centred>
+          <CourseNotReady />
         </Centred>
       </CustomHeaderScreen>
     );
@@ -742,7 +761,7 @@ export default function LearnNodeScreen() {
         {header}
         <Centred>
           <Text className="text-base text-muted-foreground">
-            Lesson {ref.unit} has no node {ref.node + 1}.
+            Lesson {ref.unit} has no group {ref.node + 1}.
           </Text>
         </Centred>
       </CustomHeaderScreen>
@@ -758,8 +777,8 @@ export default function LearnNodeScreen() {
   return (
     <CustomHeaderScreen>
       {headerWith(
-        <Text className="text-xs text-muted-foreground">
-          Lesson {ref.unit} · node {ref.node + 1}
+        <Text className="shrink text-right text-xs text-muted-foreground">
+          Lesson {ref.unit} · {nodeName(spanOf(unitFrames), ref.node)}
           {total > 0 ? ` · ${Math.min(answered + 1, total)} of ${total}` : ""}
         </Text>,
       )}
@@ -795,7 +814,7 @@ export default function LearnNodeScreen() {
           onDone={onSeen}
         />
       ) : item?.step === "assemble" && (!pieces || !primitives.has(item.frame.literal)) ? (
-        strokesDb ? (
+        course ? (
           <Centred>
             <ActivityIndicator size="large" />
           </Centred>
@@ -839,7 +858,7 @@ export default function LearnNodeScreen() {
           primitives={primitives.get(item.frame.literal) ?? []}
           glyphOrigin={glyphOrigins.get(item.frame.literal) ?? null}
           generation={generation}
-          canGenerate={!strokesArriving}
+          canGenerate={primitives.has(item.frame.literal)}
           onGenerate={onGenerate}
           onKeywordStored={onKeywordStored}
           onDone={onDone}
@@ -849,7 +868,7 @@ export default function LearnNodeScreen() {
           {notStored === nodeId(ref) ? (
             <>
               <Text className="text-center text-base text-foreground">
-                This pass could not be saved.
+                This round could not be saved.
               </Text>
               <Pressable
                 onPress={storePass}
@@ -866,26 +885,24 @@ export default function LearnNodeScreen() {
         <Centred>
           <Text className="text-xl font-semibold text-foreground">
             {crown >= CROWN_MAX
-              ? "Already crowned"
+              ? "All three rounds done"
               : total === 0
                 ? "Nothing to do here yet"
-                : crowned === nodeId(ref)
-                  ? "Crowned"
-                  : "Node met"}
+                : "Round done"}
           </Text>
           <Text className="mt-2 text-center text-sm text-muted-foreground">
             {crown >= CROWN_MAX
-              ? "This node is drilled to production. Nothing left to ask."
+              ? "There is nothing left to ask here. Review keeps asking these kanji."
               : total === 0
-                ? "There was nothing this pass could ask without the stroke data."
-                : `${session.cleared.length} of ${total} answered.`}
+                ? "What is left to ask here needs the stroke order, which is not on this device yet."
+                : `${session.cleared.length} of ${total} answered. These kanji are flashcards too, under Review.`}
           </Text>
           <Pressable
             onPress={goBack}
             className="mt-6 rounded-xl bg-primary px-5 py-3 active:opacity-80"
           >
             <Text className="text-base font-semibold text-primary-foreground">
-              Back to the path
+              Back to the course
             </Text>
           </Pressable>
         </Centred>

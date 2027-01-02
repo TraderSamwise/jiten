@@ -6,6 +6,8 @@ import { fileURLToPath } from "url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const result = buildSync({
+  // The script names its files from here, and the website's content policy goes by its hash.
+  absWorkingDir: __dirname,
   entryPoints: [resolve(__dirname, "src/index.ts")],
   bundle: true,
   format: "iife",

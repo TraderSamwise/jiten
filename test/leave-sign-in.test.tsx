@@ -74,16 +74,21 @@ vi.mock("expo-router", async () => {
   return {
     Stack: Object.assign(Stack, { Screen: () => null }),
     useSegments: () => [useSyncExternalStore(h.subscribe, () => h.page)],
-    useRouter: () => ({
-      replace: (page: string) => {
+    useNavigationContainerRef: () => ({ getRootState: () => undefined }),
+    useRouter: () => {
+      const goTo = (page: string) => {
         h.went.push(`${page} ${h.hasPages ? "in the app" : "too early"}`);
         h.page = "(tabs)";
         h.tell.forEach((tell) => tell());
-      },
-    }),
+      };
+      return { dismissTo: goTo, replace: goTo };
+    },
   };
 });
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => <p>{children}</p> }));
 vi.mock("@/components/auth/ProviderButtons", () => ({ ProviderButtons: () => null }));
 vi.mock("@/components/ui/button", () => ({ Button: nothing }));
@@ -96,7 +101,7 @@ vi.mock("@/db/user-provider", () => ({ UserDatabaseProvider: passThrough }));
 vi.mock("@/db/sync-provider", () => ({ SyncProvider: passThrough, useSync: () => ({}) }));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: nothing }));
 vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: nothing }));
-vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: nothing }));
+vi.mock("@/components/AccountQuestion", () => ({ AccountQuestion: passThrough }));
 vi.mock("@/components/AiConsent", () => ({ AiConsent: nothing }));
 vi.mock("@/components/AssociationBackfill", () => ({ AssociationBackfill: nothing }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ GlobalErrorHandler: passThrough }));
@@ -111,6 +116,8 @@ vi.mock("react-native", () => ({
   AppState: { addEventListener: () => ({ remove() {} }) },
   View: passThrough,
   KeyboardAvoidingView: passThrough,
+  ScrollView: passThrough,
+  useWindowDimensions: () => ({ height: 800 }),
   TextInput: nothing,
 }));
 vi.mock("expo-font", () => ({ useFonts: () => [true, null] }));

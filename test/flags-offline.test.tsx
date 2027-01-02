@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** The flags of an account over the real Clerk library. Only its server is made up. */
+/** What the app takes from the real Clerk library, mostly flags. Only its server is made up. */
 import { createRequire } from "module";
 import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
@@ -15,7 +15,13 @@ const h = vi.hoisted(() => ({
   /** Whether the app was taken away after it had been there. */
   wasGone: false,
   /** What the app says of who is signed in. */
-  seen: { isLoaded: false, isOn: false, isConfirmed: false, userId: null as string | null },
+  seen: {
+    isLoaded: false,
+    isOn: false,
+    isConfirmed: false,
+    isSignedOut: false,
+    userId: null as string | null,
+  },
 }));
 vi.mock("@/lib/env", () => ({ env: { CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("a.b.dev$")}` } }));
 vi.mock("react-native", () => ({
@@ -119,7 +125,8 @@ async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)
     return path.includes("/tokens") ? json({ jwt }) : answer;
   });
   h.Clerk = loadClerk();
-  const { AuthProvider, useAuth, useIsAccountConfirmed } = await import("@/lib/auth");
+  const { AuthProvider, useAuth, useIsAccountConfirmed, useIsSignedOut } =
+    await import("@/lib/auth");
   const { useAccountFlags } = await import("@/hooks/useAccountFlags");
   const { useFeature } = await import("@/stores/flags");
   const { default: storage } = await import("@react-native-async-storage/async-storage");
@@ -132,6 +139,7 @@ async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)
     h.signOut = signOut;
     h.wasGone ||= seen.isLoaded && !isLoaded;
     Object.assign(seen, { isLoaded, userId, isConfirmed: useIsAccountConfirmed() });
+    seen.isSignedOut = useIsSignedOut();
     seen.isOn = useFeature("syosetu");
     return null;
   }
@@ -203,6 +211,36 @@ it.each([
   expect(await start(() => json({ response: client(sessions) }))).toEqual({ isOn, stored });
 });
 
+it.each([
+  ["phone", "there is no connection", unreachable, unreachable, false],
+  ["offline browser", "there is no connection", unreachable, unreachable, false],
+  ["browser", "the server cannot be reached", unreachable, unreachable, false],
+  ["phone", "only the settings come", unreachable, undefined, false],
+  ["offline browser", "only the settings come", unreachable, undefined, false],
+  ["phone", "the session has expired", () => json({ response: client([]) }), undefined, true],
+  ["browser", "the session has expired", () => json({ response: client([]) }), undefined, true],
+  ["phone", "the client is gone as well", () => json({ response: null }), undefined, true],
+  ["browser", "the client is gone as well", () => json({ response: null }), undefined, true],
+  [
+    "phone",
+    "only the answer that it is gone comes",
+    () => json({ response: null }),
+    unreachable,
+    true,
+  ],
+  ["phone", "somebody is there", () => json({ response: client([session]) }), undefined, false],
+] as const)(
+  "says in a %s whether nobody is signed in if %s",
+  async (device, _, ofClient, ofSettings, is) => {
+    openOn(device);
+    // Those of a test before: Clerk makes up a user from them where the server does not answer.
+    for (const cookie of document.cookie.split("; "))
+      document.cookie = `${cookie.split("=")[0]}=; max-age=0`;
+    await start(ofClient, ofSettings);
+    expect(h.seen.isSignedOut).toBe(is);
+  },
+);
+
 /** Tells Clerk nothing new but who has answered, and it is older than what Clerk made up. */
 const sameSession = {
   ...session,
@@ -225,7 +263,8 @@ it.each([
   answer = () => json({ response: sameSession.user, client: client(sessions) });
   h.comeBack("active");
   for (let step = 0; step < 20; step++) await pass(500);
-  expect(h.seen).toMatchObject({ userId, isConfirmed: true, isOn: !!userId });
+  const isSignedOut = !userId;
+  expect(h.seen).toMatchObject({ userId, isConfirmed: true, isOn: !!userId, isSignedOut });
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBe(userId && STORED);
 });
@@ -245,13 +284,13 @@ it.each([
   );
   for (let step = 0; step < 100; step++) await pass(500);
   expect(await isDone).toBe(!userId);
-  expect(h.seen).toMatchObject({ userId, isOn: !!userId });
+  expect(h.seen).toMatchObject({ userId, isOn: !!userId, isSignedOut: !userId });
   expect(h.wasGone).toBe(false);
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBe(userId && STORED);
 });
 
-it("keeps no flags of an account that has left though its sign-out failed", async () => {
+it("keeps no flags of an account whose sign-out the server refuses, as its session is gone", async () => {
   openOn("browser");
   document.cookie = `__session=${jwt}`;
   document.cookie = `__client_uat=${seconds}`;
@@ -259,10 +298,10 @@ it("keeps no flags of an account that has left though its sign-out failed", asyn
   expect(await start((path) => answer(path))).toEqual({ isOn: true, stored: STORED });
   answer = (path) =>
     path.includes("/sessions") ? json({ errors: [{ code: "x", message: "x" }] }, 401) : failing();
-  let hasFailed = false;
-  h.signOut().catch(() => (hasFailed = true));
+  let isOver = false;
+  void h.signOut().then(() => (isOver = true));
   for (let step = 0; step < 400; step++) await pass(500);
-  expect(hasFailed).toBe(true);
+  expect(isOver).toBe(true);
   expect(h.seen).toMatchObject({ userId: null, isOn: false });
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBeNull();

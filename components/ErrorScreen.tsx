@@ -1,8 +1,9 @@
 import { View, ScrollView, Platform, StyleSheet, Text } from "react-native";
-import { getVersionString, getVersionCode } from "@/lib/version";
+import { getVersionString } from "@/lib/version";
 import { Pressable } from "@/components/ui/pressable";
 
 interface ErrorScreenProps {
+  title?: string;
   source: string;
   message: string;
   stack?: string;
@@ -11,6 +12,7 @@ interface ErrorScreenProps {
 }
 
 export function ErrorScreen({
+  title = "Something went wrong",
   source,
   message,
   stack,
@@ -25,7 +27,7 @@ export function ErrorScreen({
 
   return (
     <ScrollView style={s.container} contentContainerStyle={s.content}>
-      <Text style={s.title}>Something went wrong</Text>
+      <Text style={s.title}>{title}</Text>
 
       <View style={s.section}>
         <Text style={s.sectionTitle}>{source}</Text>
@@ -42,9 +44,7 @@ export function ErrorScreen({
         </Pressable>
       )}
 
-      <Text style={s.version}>
-        {getVersionString()} ({getVersionCode()})
-      </Text>
+      <Text style={s.version}>Version {getVersionString()}</Text>
 
       {stack && (
         <View style={s.section}>
@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
   button: {
-    backgroundColor: "#2196F3",
+    backgroundColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
@@ -126,21 +126,21 @@ const styles = StyleSheet.create({
   },
   buttonOutline: {
     borderWidth: 1,
-    borderColor: "#2196F3",
+    borderColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
     marginTop: 10,
   },
   buttonOutlineText: {
-    color: "#2196F3",
+    color: "#1976D2",
     fontSize: 16,
     fontWeight: "600",
   },
   version: {
     textAlign: "center",
     fontSize: 11,
-    color: "#999",
+    color: "#666",
     marginTop: 20,
     marginBottom: 16,
   },
@@ -164,12 +164,12 @@ const darkStyles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: "700", color: "#ef5350", marginBottom: 16 },
   buttonOutline: {
     borderWidth: 1,
-    borderColor: "#2196F3",
+    borderColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
     marginTop: 10,
   },
   buttonOutlineText: { color: "#42a5f5", fontSize: 16, fontWeight: "600" },
-  version: { textAlign: "center", fontSize: 11, color: "#666", marginTop: 20, marginBottom: 16 },
+  version: { textAlign: "center", fontSize: 11, color: "#999", marginTop: 20, marginBottom: 16 },
 });

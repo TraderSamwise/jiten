@@ -77,6 +77,6 @@ describe("reader explanation client", () => {
         getToken: async () => "token",
         input: { selectedText: "もう食べた" },
       }),
-    ).rejects.toThrow("Daily AI quota reached.");
+    ).rejects.toThrow("You have used up your AI for today.");
   });
 });

@@ -1,7 +1,18 @@
 import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
-import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
+import {
+  COMPARED_AT_KEY,
+  DATA_OWNER_KEY,
+  KNOWN_VERSIONS,
+  ROWS_OF,
+  SETTINGS_HAD_KEY,
+  SIZES_NOTED_KEY,
+  STORED_KEY,
+  VERSIONS_KEPT,
+  writeForSure,
+} from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
+import { noteDeletedLists } from "./built-in-lists";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
@@ -30,6 +41,19 @@ const EPHEMERAL_LIST_ID_FILTER =
  */
 export const REMOVED_BOOK_KEY = "removed_book:";
 export const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM sync_meta)`;
+
+/** What is sent of `books`: not one that was only previewed. */
+export const SENT_BOOK = `(saved = 1 OR ${REMOVED_BOOK})`;
+
+/** Whether an account has ever had the books here. */
+export const HAS_SYNCED = `EXISTS (
+  SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`;
+
+/**
+ * Whether this device tells the cloud of it if a book is deleted. Only then does the text stay here
+ * for a while, see "The text of a deleted book" in docs/ARCHITECTURE.md.
+ */
+export const IS_DELETION_SENT = `(${SENT_BOOK} AND ${HAS_SYNCED})`;
 
 /** A removal the cloud has not heard of yet. Dropping the row would lose it. */
 export const UNSENT_REMOVAL = `(${REMOVED_BOOK} AND updated_at >
@@ -61,7 +85,7 @@ export const MUTABLE_TABLES = [
     name: "books",
     pk: "id",
     timestampCol: "updated_at",
-    pushFilter: `(saved = 1 OR ${REMOVED_BOOK})`,
+    pushFilter: SENT_BOOK,
     excludeCols: ["html_content", "raw_content"],
     // Synced once (push if remote missing, pull if local missing) — not on every delta cycle.
     // An unsaved book with no text came from the cloud, and is listed as recent.
@@ -82,6 +106,8 @@ export const MUTABLE_TABLES = [
   // lib/rtk-course.ts, so two devices opening one node converge on one row and
   // last-write-wins costs at most a re-crowned node.
   { name: "course_progress", pk: "id", timestampCol: "updated_at" },
+  // Written from `lists` before each sync, and into it after a pull. See db/built-in-lists.ts.
+  { name: "built_in_lists", pk: "id", timestampCol: "updated_at" },
   // app_flags removed — only contains local seeding flags, not user data
 ] as const;
 
@@ -129,9 +155,6 @@ export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
   return row.n > 0;
 }
 
-/** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */
-export const DATA_OWNER_KEY = "data_owner";
-
 /** `sync_meta` key: `queueUnsentChanges` has made up for what earlier builds never sent. */
 export const UNSENT_QUEUED_KEY = "unsent_changes_queued";
 
@@ -140,6 +163,15 @@ export const SESSIONS_CLEARED_HERE_KEY = "sessions_cleared_here";
 
 /** `sync_meta` key: sessions from a backup or from before the first sign-in, until the next sync. */
 export const SESSIONS_ADDED_HERE_KEY = "sessions_added_here";
+
+/** `sync_meta` key: summaries made here long after their sessions ended, until they are sent. */
+export const SESSIONS_MADE_HERE_KEY = "sessions_made_here";
+
+/** In `app_flags`: the date of the newest answer when `makeMissingSummaries()` was last done. */
+export const SUMMARIES_MADE_KEY = "summaries_made_until";
+
+/** On the server the date itself, and on a device the one it has last carried out. */
+export const SESSIONS_CLEARED_UNTIL_KEY = "sessions_cleared_until";
 
 /**
  * Forget all that is noted of the account's cloud: what it has, and what it has yet to hear.
@@ -168,19 +200,22 @@ async function clearTables(
 }
 
 /**
- * Rows of synced tables that the cloud has no copy of. Default lists are kept for
- * their settings and the user's place, which studying one without words resets.
- * Their words are replaced once a page needs them. `lists` is cleared before `list_entries`.
+ * Rows of synced tables that the cloud has no copy of. Default lists are kept for their
+ * words, whose order the user's place goes by.
+ * What they lack is added once a page needs them. `lists` is cleared before `list_entries`.
  * The starter book is sent once it is opened.
+ * Put together at its use, as the modules it takes from import this one.
  */
-const ONLY_HERE = {
+const onlyHere = () => ({
   books: `id = '${makeDefaultListId("yume-juuya")}' AND updated_at = '${UNTOUCHED_DATE}'`,
   lists: "id LIKE 'default-%' AND deleted_at IS NULL",
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
-  app_flags: `key = '${REPAIR_FLAG}'`,
-  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}')`,
-};
+  // Without the latter all summaries would be made anew before the cloud's are here again.
+  app_flags: `key IN ('${REPAIR_FLAG}', '${SUMMARIES_MADE_KEY}')`,
+  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}', '${SETTINGS_HAD_KEY}')
+    OR key LIKE '${KNOWN_VERSIONS}%' OR key LIKE '${VERSIONS_KEPT}%'`,
+});
 
 /**
  * Have the next sync fetch everything again, but for what the cloud has no copy of. In one
@@ -202,7 +237,7 @@ export const resetLocalUserData = (
          SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,
         [SENT_UNTIL_KEY],
       );
-      await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE);
+      await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], onlyHere());
     },
     { anyParent: true },
   );
@@ -212,9 +247,10 @@ export const resetLocalUserData = (
  * which are older than the sync cursors, and for a cloud that has lost its own.
  */
 export async function takeNothingAsSent(tx: WrappedUserDb) {
-  await tx.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?)", [
+  await tx.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?, ?)", [
     COMPARED_AT_KEY,
     SENT_UNTIL_KEY,
+    SIZES_NOTED_KEY,
   ]);
   await tx.runAsync(
     // Before even the epoch, which older builds gave to notes with no date.
@@ -262,7 +298,7 @@ export const DATA_CATEGORIES: Record<
   },
   games: { label: "Game Scores", mutable: [], append: ["game_scores"] },
   confusion: {
-    label: "Confusion Data",
+    label: "Words You Mix Up",
     mutable: ["confusion_pairs"],
     append: ["confusion_events"],
   },
@@ -287,6 +323,8 @@ export async function deleteSelectedData(
   const now = new Date().toISOString();
 
   const deleteHere = async (tx: WrappedUserDb) => {
+    // The app makes these lists anew, so only this can tell the cloud that they were deleted.
+    if (categories.has("lists")) await noteDeletedLists(tx, now);
     for (const key of categories) {
       const cat = DATA_CATEGORIES[key];
       if (!cat) continue;
@@ -298,6 +336,12 @@ export async function deleteSelectedData(
           [now, now],
         );
       }
+      // Also what earlier builds left of books that were deleted before.
+      if (cat.mutable.includes("books"))
+        await tx.runAsync(
+          `UPDATE books SET raw_content = NULL
+           WHERE deleted_at IS NOT NULL AND raw_content IS NOT NULL AND NOT ${IS_DELETION_SENT}`,
+        );
 
       // First, so that nothing is deleted here only
       if (cat.append.includes("practice_sessions")) await noteHistoryCleared(tx, now);
@@ -311,7 +355,7 @@ export async function deleteSelectedData(
     // Clear seeding flags so defaults can re-create if user wants
     if (categories.has("lists")) {
       await tx.runAsync(
-        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
+        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'vocab_lists_by_rank', 'rtk_lessons_seeded')`,
       );
     }
   };

@@ -295,3 +295,30 @@ describe("applyFlickPendingOverride", () => {
     expect(applyFlickPendingOverride([], "", true)).toEqual([]);
   });
 });
+
+describe("a twin that ends in a last n", () => {
+  const twinOf = (raw: string, own: string, twin: string) =>
+    evaluateTypingInput({
+      ...{ raw, target: own, acceptedReadings: [own], twinReadings: [twin] },
+      isKanaInput: false,
+    }).twin;
+
+  test("is whole, unless the n may belong to the word itself", () => {
+    expect(twinOf("on", "おと", "おん")).toBe("whole");
+    expect(twinOf("nan", "なに", "なん")).toBe("either");
+    expect(twinOf("nann", "なに", "なん")).toBe("whole");
+    expect(twinOf("nan", "なんぷん", "なん")).toBe("either");
+    expect(twinOf("choko", "チョコレート", "チョコ")).toBe("either");
+  });
+
+  test("does not hold up the word", () => {
+    const at = { target: "なに", acceptedReadings: ["なに"], twinReadings: ["なん"] };
+    expect(evaluateTypingInput({ ...at, raw: "nani", isKanaInput: false }).isCorrect).toBe(true);
+  });
+});
+
+test("a twin that a flick keyboard passes through is not taken for one", () => {
+  const at = { target: "やっこ", acceptedReadings: ["やっこ"], twinReadings: ["やつ"] };
+  expect(evaluateTypingInput({ ...at, raw: "やつ", isKanaInput: true }).twin).toBe("either");
+  expect(evaluateTypingInput({ ...at, raw: "yatsu", isKanaInput: false }).twin).toBe("whole");
+});

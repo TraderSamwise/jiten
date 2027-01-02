@@ -12,17 +12,33 @@ import { createTestDb } from "./test-db";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { DictEntry, FlashcardMode, SrsCardRow, WordList } from "@/db/types";
 
+/** What an effect of the focus gives, for when the page loses it. */
+type Leave = void | (() => void);
+
 const h = vi.hoisted(() => ({
+  /** Words whose recordings the study page wanted to have before they play. */
+  prepared: [] as number[],
+  recordings: { prepare: (id: number) => void h.prepared.push(id) },
   userDb: null as unknown,
   listId: "list" as string | undefined,
   markDirty: () => {},
   noteClock: () => {},
+  lastSyncAt: null as string | null,
   /** Has each open screen told that it is in view again. */
-  focused: new Set<() => void>(),
+  focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
+  /** Whether what was heard is another word that sounds like the one asked. */
+  look: async (_heard: string): Promise<boolean> => false,
+  /** Takes a transcript while the screen listens. */
+  hear: null as ((heard: string) => void) | null,
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
+  inKana: [] as number[],
   similar: {} as Record<string, string>,
+  twins: {} as Record<number, string[]>,
+  otherReadings: {} as Record<number, string[]>,
+  /** The words asked about in each look for twins. */
+  twinLooks: [] as number[][],
   /** Of the dictionary, by all lookups. */
   entriesRead: 0,
   missing: [] as number[],
@@ -36,10 +52,10 @@ vi.mock("react-native", async () => {
   type Props = Record<string, any>;
   // The study row is moved by translateX and its cards placed by left, so the
   // two together say which card is in view.
-  const box = ({ children, style }: Props) => {
+  const box = ({ children, className, style }: Props) => {
     const flat = Object.assign({}, ...[style].flat(3).filter(Boolean));
     const x = flat.transform?.find?.((t: Props) => "translateX" in t)?.translateX;
-    return React.createElement("div", { "data-x": x, "data-left": flat.left }, children);
+    return React.createElement("div", { className, "data-x": x, "data-left": flat.left }, children);
   };
   const { AppState } = await vi.importActual<Props>("./__mocks__/react-native");
   return {
@@ -65,11 +81,12 @@ vi.mock("react-native", async () => {
           if (event.key === "Enter") onSubmitEditing?.();
         },
       }),
-    Pressable: ({ children, onPress, onPressIn, onPressOut, disabled }: Props) =>
+    Pressable: ({ children, onPress, onPressIn, onPressOut, disabled, ...rest }: Props) =>
       React.createElement(
         "div",
         {
           role: "button",
+          "aria-label": rest.accessibilityLabel,
           onMouseDown: onPressIn,
           onMouseUp: onPressOut,
           onClick: (event: Props) => {
@@ -88,7 +105,8 @@ vi.mock("react-native-reanimated", async () => {
   const RN = await import("react-native");
   const still = (value: unknown) => value;
   return {
-    default: { View: RN.View },
+    // Without classes, as on the website.
+    default: { View: ({ className: _, ...props }: any) => React.createElement(RN.View, props) },
     useSharedValue: (value: unknown) => React.useRef({ value }).current,
     useAnimatedStyle: (style: () => unknown) => style(),
     withTiming: still,
@@ -126,11 +144,13 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),
   useRouter: () => ({ push: () => {} }),
   useNavigation: () => ({ isFocused: () => true }),
-  useFocusEffect: (effect: () => void) =>
+  useFocusEffect: (effect: () => Leave) =>
     useEffect(() => {
-      effect();
-      h.focused.add(effect);
-      return () => void h.focused.delete(effect);
+      h.focused.set(effect, effect());
+      return () => {
+        h.focused.get(effect)?.();
+        h.focused.delete(effect);
+      };
     }, [effect]),
   usePathname: () => "/lists/study",
 }));
@@ -160,23 +180,45 @@ vi.mock("@/lib/icons", () => {
   return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
 });
 vi.mock("@/lib/voice-recognition", () => ({
-  useVoiceRecognition: () => ({ isListening: false }),
+  useVoiceRecognition: (asked: { enabled: boolean; onResult: (heard: string) => void }) => {
+    h.hear = asked.enabled ? asked.onResult : null;
+    return { isListening: asked.enabled };
+  },
+  isVoiceRecognitionAvailable: () => true,
   requestVoicePermissions: async () => true,
 }));
 vi.mock("@/lib/audio", () => ({ playEntryAudio: () => {} }));
 vi.mock("@/db/provider", () => ({
-  useDatabase: () => ({ dictDb: h.dictDb, audioDb: null, strokesDb: null }),
+  useDatabase: () => ({ dictDb: h.dictDb, recordings: h.recordings, strokesDb: null }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local", isSignedIn: true }) }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ markDirty: () => h.markDirty(), noteClock: () => h.noteClock() }),
+  useSync: () => ({
+    lastSyncAt: h.lastSyncAt,
+    markDirty: () => h.markDirty(),
+    noteClock: () => h.noteClock(),
+  }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => {
     h.entriesRead += ids.length;
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
+}));
+vi.mock("@/db/same-sound", () => ({ isSaidLike: (_db: unknown, heard: string) => h.look(heard) }));
+vi.mock("@/db/known-ids", () => ({
+  keepKnownIds: async (_db: unknown, ids: number[]) => ids.filter((id) => !h.missing.includes(id)),
+}));
+vi.mock("@/db/same-meaning", () => ({
+  readTwinReadings: async (_db: unknown, ids: number[]) => {
+    h.twinLooks.push(ids);
+    return new Map(ids.filter((id) => id in h.twins).map((id) => [id, h.twins[id]]));
+  },
+}));
+vi.mock("@/db/same-spelling", () => ({
+  readOtherReadings: async () =>
+    new Map(Object.entries(h.otherReadings).map(([id, readings]) => [Number(id), readings])),
 }));
 vi.mock("@/db/kanji-search", () => ({
   getKanjiBatchAsync: async (_db: unknown, literals: string[]) =>
@@ -212,7 +254,7 @@ function word(id: number): DictEntry {
         partOfSpeech: [],
         glosses: [{ lang: "eng", text: `meaning${id}` }],
         field: null,
-        misc: null,
+        misc: h.inKana.includes(id) ? "uk" : null,
         info: null,
       },
     ],
@@ -237,9 +279,44 @@ export function spellWords(spelling: Record<number, string>) {
   h.spelling = spelling;
 }
 
+/** Words that the dictionary calls usually written in kana. */
+export function writeInKana(...ids: number[]) {
+  h.inKana = ids;
+}
+
+/** Has the dictionary asked for other words that sound like the one on the card. */
+export function lookUpSound(look: (heard: string) => Promise<boolean>) {
+  h.look = look;
+}
+
+/** What speech recognition made of the learner's words. */
+export async function say(transcript: string) {
+  if (!h.hear) throw new Error("the screen does not listen");
+  const hear = h.hear;
+  act(() => hear(transcript));
+  await settle();
+}
+
+/** Words that other words of the list have the meaning of, by the readings of those. */
+export function giveTwins(twins: Record<number, string[]>) {
+  h.twins = twins;
+}
+/** How words that are spelled the same are read. */
+export function giveOtherReadings(readings: Record<number, string[]>) {
+  h.otherReadings = readings;
+}
+export const twinLooks = () => h.twinLooks;
+
 /** Words the installed dictionary does not have. */
 export function lackWords(...ids: number[]) {
   h.missing = ids;
+}
+
+/** A sync is done. */
+export async function endSync() {
+  h.lastSyncAt = new Date().toISOString();
+  redraw();
+  await settle();
 }
 
 /** What happens when the screen announces a change to the sync. */
@@ -279,8 +356,10 @@ export interface StudyBench {
   db: Raw;
   /** Refuses the writes this returns true for. */
   refuse: (when: ((sql: string) => boolean) | null) => void;
+  /** Has the reads fail that this returns true for. */
+  failReads: (when: ((sql: string) => boolean) | null, err?: Error) => void;
   /** Keeps the statements this returns true for waiting, until the result is called. */
-  hold: (when: (sql: string) => boolean) => () => void;
+  hold: (when: (sql: string) => boolean) => (failure?: Error) => void;
   cards: () => Promise<SrsCardRow[]>;
   card: (word: number) => Promise<SrsCardRow>;
 }
@@ -328,12 +407,14 @@ export async function openBench(options: {
   }
 
   let refused: ((sql: string) => boolean) | null = null;
+  let failing: { when: (sql: string) => boolean; err: Error } | null = null;
   let held: { when: (sql: string) => boolean; until: Promise<void> } | null = null;
   const later =
     <A extends [sql: string, ...unknown[]], R>(run: (...args: A) => Promise<R>) =>
     async (...args: A) => {
       await tick();
       if (held?.when(args[0])) await held.until;
+      if (/^\s*SELECT/i.test(args[0]) && failing?.when(args[0])) throw failing.err;
       const result = await run(...args);
       await tick();
       return result;
@@ -362,15 +443,22 @@ export async function openBench(options: {
     db.getAllAsync<SrsCardRow>(`${SRS_CARD_SELECT} FROM srs_cards ORDER BY entry_id`);
   return {
     db,
+    failReads: (when, err = new Error("disk I/O error")) => {
+      failing = when && { when, err };
+    },
     refuse: (when) => {
       refused = when;
     },
     hold: (when) => {
-      let letThrough = () => {};
-      held = { when, until: new Promise((resolve) => (letThrough = resolve)) };
-      return () => {
+      let end = (_failure?: Error) => {};
+      const until = new Promise<void>((resolve, reject) => {
+        end = (failure) => (failure ? reject(failure) : resolve());
+      });
+      until.catch(() => {});
+      held = { when, until };
+      return (failure) => {
         held = null;
-        letThrough();
+        end(failure);
       };
     },
     cards,
@@ -385,6 +473,13 @@ export async function openScreen(Screen: React.ComponentType) {
   redraw = () => rerender(<Screen />);
   await wait(100);
   lookedAt = Date.now();
+}
+
+/** The full dictionary takes the place of the small one. */
+export async function swapDictionary() {
+  h.dictDb = {};
+  redraw();
+  await settle();
 }
 
 /** Another window takes the dictionary, or hands it back. */
@@ -410,18 +505,49 @@ export const openStudy = () => openScreen(StudyScreen);
 
 /** The learner comes back to the tab of this session from one where another was open. */
 export async function comeBack() {
-  await act(async () => h.focused.forEach((effect) => effect()));
+  await act(async () => {
+    for (const effect of [...h.focused.keys()]) h.focused.set(effect, effect());
+  });
   await settle();
   lookedAt = Date.now();
 }
+
+/** Another page opens over this one, which stays as it is. */
+export async function coverPage() {
+  await act(async () => {
+    for (const [effect, leave] of [...h.focused]) {
+      leave?.();
+      h.focused.set(effect, undefined);
+    }
+  });
+}
+
+export function onGoBack(look: () => void) {
+  h.goBack = look;
+}
+
+/** Another window takes the user's database, or hands it back. */
+export async function holdUserDb(held: boolean) {
+  const db = h.userDb ?? takenDb;
+  takenDb = held ? null : db;
+  h.userDb = held ? db : null;
+  redraw();
+  await settle();
+}
+let takenDb: unknown = null;
 
 export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.inKana = [];
+  h.look = async () => false;
+  h.twins = {};
+  h.otherReadings = {};
+  h.twinLooks = [];
   h.kanji = [];
   h.dictDb = {};
-  h.noteClock = h.markDirty = () => {};
+  h.noteClock = h.markDirty = h.goBack = redraw = () => {};
   cleanup();
   await settle();
 }
@@ -458,6 +584,7 @@ export function tap(label: string | RegExp) {
 
 /** The words that were looked up since the last call. */
 export const wordsOpened = () => h.opened.splice(0);
+export const wordsPrepared = () => h.prepared.splice(0);
 
 /** Long enough that a tap on the card in view is not taken for the last one's double. */
 export async function look() {

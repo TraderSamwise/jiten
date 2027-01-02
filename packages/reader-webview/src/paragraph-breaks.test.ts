@@ -173,7 +173,6 @@ describe("the page", () => {
       return [this.getBoundingClientRect()] as unknown as DOMRectList;
     };
     vi.stubGlobal("ReactNativeWebView", { postMessage: post });
-    vi.stubGlobal("__READER_CONFIG__", { sliceId: 1 });
     vi.stubGlobal("requestAnimationFrame", vi.fn());
   });
   afterEach(() => {
@@ -185,6 +184,9 @@ describe("the page", () => {
   async function open(html: string) {
     show("");
     document.getElementById("raw")!.innerHTML = html;
+    const config =
+      '<script type="application/json" id="reader-config">{"sliceId":1,"sliceCharOffset":700}</script>';
+    document.body.insertAdjacentHTML("afterbegin", config);
     await import("./index");
   }
   const lastSent = () => JSON.parse(post.mock.lastCall![0]);
@@ -226,6 +228,7 @@ describe("the page", () => {
       drag(how, [first, 3], [second, 2]);
       expect(lastSent()).toMatchObject({
         type: "selection",
+        place: 703,
         prefix: "今日聞",
         text: "けば\nかの",
         suffix: "幸",
@@ -272,6 +275,7 @@ describe("the page", () => {
     expect(tap(second, 0)).toMatchObject({
       text: "今日聞けば\nかの幸",
       tapOffset: 6,
+      place: 705,
       run: "かの幸",
       runOffset: 0,
     });

@@ -4,8 +4,7 @@
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
-import { useDatabase } from "@/db/provider";
+import { databases, closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
@@ -36,7 +35,7 @@ beforeEach(async () => {
   userDb = await openDatabases();
   await userDb.runAsync("DELETE FROM lists");
   words = undefined;
-  const { dictDb } = useDatabase() as any;
+  const { dictDb } = databases();
   const { getAllAsync } = dictDb;
   dictDb.getAllAsync = async (sql: string, params?: unknown[]) => {
     if (/kanji_characters WHERE grade/.test(sql)) return [];
@@ -109,7 +108,7 @@ it("says that a link's list is being prepared, and not that it does not exist", 
 });
 
 it("says that there are no lists once that is certain", async () => {
-  (useDatabase() as any).dictDb.getAllAsync = async () => [];
+  databases().dictDb.getAllAsync = async () => [];
   await openPage(<ListsScreen />);
   await settle(100);
   expect(text()).toContain("No lists yet");
@@ -234,7 +233,7 @@ it("makes them anew after Delete Data, on a page that stayed open and on one of 
 });
 
 it("looks again if they are deleted while they are being made", async () => {
-  const { dictDb } = useDatabase() as any;
+  const { dictDb } = databases();
   const { getAllAsync } = dictDb;
   dictDb.getAllAsync = async (sql: string, params?: unknown[]) =>
     /kanji_characters WHERE jlpt_level/.test(sql) && params![0] === 5
@@ -252,7 +251,7 @@ it("looks again if they are deleted while they are being made", async () => {
 });
 
 it("makes every list if they are deleted when some of a kind have been read", async () => {
-  const { dictDb } = useDatabase() as any;
+  const { dictDb } = databases();
   const { getAllAsync } = dictDb;
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -302,8 +301,7 @@ it("saves the place in an open study session after a refresh from the cloud", as
   await openPage(<ListScreen />, { id: BUILT_IN });
   await settle(200);
   expect(text()).toMatch(/Study \(/);
-  expect(await rows()).toHaveLength(4);
-  expect(await rows()).not.toEqual(before);
+  expect(await rows()).toEqual(before);
 });
 
 it("draws an open page anew once the lists were deleted, and not if that failed", async () => {
@@ -331,30 +329,37 @@ it("draws an open page anew once the lists were deleted, and not if that failed"
   expect(text()).toContain("Answers: 0");
 });
 
-it("still opens a list that is there if they could not be made anew", async () => {
+it.each([
+  ["a word that it lacks", "list_entries", 3],
+  // Nothing is missing, but it is still written that the lists are made.
+  ["the note that they are made", "app_flags", 4],
+])("still opens a list that is there if there is no room for %s", async (_, table, count) => {
   await openPage(<ListsScreen />);
   await settle(100);
   closePage();
   const place = () =>
     userDb.getFirstAsync("SELECT study_position FROM lists WHERE id = ?", [BUILT_IN]);
-  await userDb.runAsync("UPDATE lists SET study_position = 3");
+  await userDb.runAsync("UPDATE lists SET study_position = 2");
   await userDb.runAsync("DELETE FROM app_flags");
   forgetBuiltInLists({ areGone: false });
   const told = vi.spyOn(window, "alert").mockImplementation(() => {});
-  // The old words are out by the time the new ones find no room.
+  // It is told again only some minutes later.
+  const clock = Date.now;
+  vi.spyOn(Date, "now").mockImplementation(() => clock() + count * 600_000);
+  if (count === 3) await userDb.runAsync("DELETE FROM list_entries WHERE position = 3");
   await userDb.runAsync(
-    `CREATE TRIGGER full BEFORE INSERT ON list_entries
+    `CREATE TRIGGER full BEFORE INSERT ON ${table}
      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
   );
   await openPage(<ListScreen />, { id: BUILT_IN });
   await settle(200);
   expect(text()).toMatch(/Study \(/);
-  expect(await countWords()).toBe(4);
+  expect(await countWords()).toBe(count);
   expect(told).toHaveBeenCalledWith(expect.stringContaining("Storage full"));
   closePage();
   await openPage(<StudyScreen />, { listId: BUILT_IN });
   await settle(200);
-  expect(await place()).toEqual({ study_position: 3 });
+  expect(await place()).toEqual({ study_position: 2 });
   closePage();
   await openPage(<ListsScreen />);
   await settle(100);

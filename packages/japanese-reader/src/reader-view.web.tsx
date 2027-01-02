@@ -3,18 +3,16 @@ import { StyleSheet, View } from "react-native";
 
 import type { ReaderViewProps, ReaderViewRef } from "./types";
 
-/**
- * Web implementation: renders reader HTML in an iframe.
- * Injects a shim so ReactNativeWebView.postMessage calls parent.postMessage.
- */
+/** `ReactNativeWebView.postMessage` tells the app, and what the content policy refuses here is heard there too. */
+const SHIM =
+  "window.ReactNativeWebView={postMessage:function(d){window.parent.postMessage(d,'*')}};" +
+  "document.addEventListener('securitypolicyviolation',function(e){window.parent.document.dispatchEvent(new SecurityPolicyViolationEvent(e.type,e))})";
+
+/** Web implementation: renders reader HTML in an iframe, with the shim before anything else. */
 export const ReaderView = forwardRef<ReaderViewRef, ReaderViewProps>(({ html, onMessage }, ref) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  // Inject shim for ReactNativeWebView.postMessage -> parent.postMessage
-  const shimmedHtml = html.replace(
-    "<head>",
-    `<head><script>window.ReactNativeWebView={postMessage:function(d){window.parent.postMessage(d,'*')}}</script>`,
-  );
+  const shimmedHtml = html.replace("<head>", `<head><script>${SHIM}</script>`);
 
   useImperativeHandle(ref, () => ({
     postMessage: (data: string) => {
@@ -45,6 +43,7 @@ export const ReaderView = forwardRef<ReaderViewRef, ReaderViewProps>(({ html, on
     <View style={styles.container}>
       <iframe
         ref={iframeRef}
+        title="Book"
         srcDoc={shimmedHtml}
         style={styles.iframe as any}
         sandbox="allow-scripts allow-same-origin"

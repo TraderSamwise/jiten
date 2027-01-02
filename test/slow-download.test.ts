@@ -14,6 +14,7 @@ vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
 import { download, SILENCE_MS } from "@/lib/download";
 import { app } from "@/server/app";
+import { allowNovels } from "@/server/routes/proxy";
 
 let server: Server;
 let site: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -22,6 +23,8 @@ const heard = vi.fn();
 const send = (text: string) => site!.enqueue(new TextEncoder().encode(text));
 
 beforeEach(async () => {
+  // As `yarn serve:dev` does, whose proxy a page of a novel goes through.
+  allowNovels();
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   heard.mockClear();
@@ -61,7 +64,7 @@ afterEach(() => {
 
 const NOVEL = "https://ncode.syosetu.com/n1/1/";
 /** Kept by Vercel if it is whole, so the proxy waits a little for all of it. */
-const BOOK = "https://www.aozora.gr.jp/a.html";
+const BOOK = "https://www.aozora.gr.jp/cards/1/files/1_2.html";
 const start = (address = NOVEL) => download(address, "Failed");
 
 it("hears of each part as the site sends it", async () => {

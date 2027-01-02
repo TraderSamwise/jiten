@@ -9,6 +9,8 @@
 import type * as SQLite from "expo-sqlite";
 import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { toHiragana, toKatakana } from "wanakana";
+import { ALSO_LISTED_KANJI } from "./also-listed-kanji";
+import { hasColumn } from "./dictionary-columns";
 import { allParts, hasPart, partsFromRows } from "./kradfile-parts";
 import type { KanjiCharacter, StrokePath, SimilarKanji, KanjiPrimitive, Primitive } from "./types";
 
@@ -36,7 +38,8 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
     strokeCount: row.stroke_count as number,
     frequencyRank: row.frequency_rank as number | null,
     jlptOld: row.jlpt_old as number | null,
-    jlptLevel: row.jlpt_level as number | null,
+    // Dictionaries before version 29 have only the level by words.
+    jlptLevel: (row.jlpt_list_level ?? row.jlpt_level) as number | null,
     readingsOn: parseJsonArray<string>(row.readings_on as string | null),
     readingsKun: parseJsonArray<string>(row.readings_kun as string | null),
     meanings: parseJsonArray<string>(row.meanings as string | null),
@@ -47,6 +50,12 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
     strokePaths: parseJsonArray<StrokePath>(row.stroke_paths as string | null),
     glyphOrigin: (row.glyph_origin as string | null) ?? null,
   };
+}
+
+/** The column with the level that kanji are listed by. Older dictionaries have only that by words. */
+export async function listLevelIn(db: SQLite.SQLiteDatabase): Promise<string> {
+  const column = "jlpt_list_level";
+  return (await hasColumn(db, "kanji_characters", column)) ? column : "jlpt_level";
 }
 
 /** Get a single kanji by its literal character. */
@@ -105,16 +114,6 @@ export function getKanjiByGrade(db: QueryDB, grade: number): KanjiCharacter[] {
   return rows.map(rowToKanjiCharacter);
 }
 
-/** Get all kanji for a given JLPT level. */
-export function getKanjiByJlpt(db: QueryDB, level: number): KanjiCharacter[] {
-  const rows = db
-    .prepare(
-      "SELECT * FROM kanji_characters WHERE jlpt_level = ? ORDER BY frequency_rank IS NULL, frequency_rank",
-    )
-    .all(level) as Record<string, unknown>[];
-  return rows.map(rowToKanjiCharacter);
-}
-
 // ─── Async runtime wrappers (expo-sqlite) ───
 
 /** Get a single kanji by its literal character (async). */
@@ -135,6 +134,8 @@ export async function getSimilarKanjiAsync(
   literal: string,
   limit: number = 20,
 ): Promise<SimilarKanji[]> {
+  // The data compares every sign with every other, 々 too.
+  if (!isKanji(literal)) return [];
   const rows = await db.getAllAsync<{ similar: string; score: number; rank: number }>(
     "SELECT similar, score, rank FROM kanji_similarity WHERE literal = ? ORDER BY rank LIMIT ?",
     [literal, limit],
@@ -167,8 +168,9 @@ export async function searchByRadicalsAsync(
 }
 
 /** Leaves out the thousands of rare kanji that nothing but the full list has. */
-const IS_LISTED = `(grade IS NOT NULL OR jlpt_level IS NOT NULL OR frequency_rank IS NOT NULL
-  OR heisig_index IS NOT NULL)`;
+const isListed = (literal: "literal" | "kc.literal") =>
+  `(grade IS NOT NULL OR jlpt_level IS NOT NULL OR frequency_rank IS NOT NULL
+    OR INSTR('${ALSO_LISTED_KANJI}', ${literal}))`;
 
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
 
@@ -196,7 +198,7 @@ async function searchKanjiByMeaning(
     const rows = await db.getAllAsync<Record<string, unknown>>(
       `SELECT kc.* FROM kanji_meanings_fts fts
        JOIN kanji_characters kc ON kc.literal = fts.literal
-       WHERE fts.meanings MATCH ? AND ${IS_LISTED}
+       WHERE fts.meanings MATCH ? AND ${isListed("kc.literal")}
        ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
        LIMIT 50`,
       [words.join(" ")],
@@ -217,7 +219,7 @@ async function searchKanjiByMeaningWithoutFts(
   if (!words) return [];
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT * FROM kanji_characters
-     WHERE ${words.map(() => "meanings LIKE ?").join(" AND ")} AND ${IS_LISTED}
+     WHERE ${words.map(() => "meanings LIKE ?").join(" AND ")} AND ${isListed("literal")}
      ORDER BY frequency_rank IS NULL, frequency_rank`,
     words.map((word) => `%${word}%`),
   );
@@ -250,7 +252,7 @@ async function searchKanjiByReading(
   const isStem = [...kana].map(() => `INSTR(${readings}, ?)`).join(" OR ");
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT *, (${isWhole}) AS is_whole FROM kanji_characters
-     WHERE ${IS_LISTED} AND (is_whole OR ${isStem})
+     WHERE ${isListed("literal")} AND (is_whole OR ${isStem})
      ORDER BY is_whole DESC, COALESCE(INSTR(readings_on, ?), 0) > 0 DESC, frequency_rank IS NULL, frequency_rank
      LIMIT 200`,
     // The last one puts on-readings first for who types katakana.
@@ -334,12 +336,12 @@ export function primitivesFromRows(rows: PrimitiveRow[]): KanjiPrimitive[] {
     .filter((p) => p.glyph != null || p.primitiveId != null || p.keyword != null);
 }
 
-/** Get the RTK primitive decomposition for a kanji from the strokes DB (async). */
+/** Get the RTK primitive decomposition for a kanji from the course file (async). */
 export async function getPrimitivesForKanjiAsync(
-  strokesDb: SQLite.SQLiteDatabase,
+  courseDb: SQLite.SQLiteDatabase,
   literal: string,
 ): Promise<KanjiPrimitive[]> {
-  const rows = await strokesDb.getAllAsync<PrimitiveRow>(
+  const rows = await courseDb.getAllAsync<PrimitiveRow>(
     `SELECT kp.position, kp.glyph, kp.primitive_id, kp.keyword, kp.is_primitive, p.display_glyph
      FROM kanji_primitives kp
      LEFT JOIN primitives p ON p.id = kp.primitive_id
@@ -349,12 +351,12 @@ export async function getPrimitivesForKanjiAsync(
   return primitivesFromRows(rows);
 }
 
-/** Get a single primitive by id from the strokes DB (async). */
+/** Get a single primitive by id from the course file (async). */
 export async function getPrimitiveAsync(
-  strokesDb: SQLite.SQLiteDatabase,
+  courseDb: SQLite.SQLiteDatabase,
   id: number,
 ): Promise<Primitive | null> {
-  const row = await strokesDb.getFirstAsync<{
+  const row = await courseDb.getFirstAsync<{
     id: number;
     keyword: string | null;
     display_glyph: string | null;
@@ -374,10 +376,10 @@ export async function getPrimitiveAsync(
 
 /** Get literals of all kanji that use an invented primitive as a component, 165 at most (async). */
 export async function getKanjiUsingPrimitiveAsync(
-  strokesDb: SQLite.SQLiteDatabase,
+  courseDb: SQLite.SQLiteDatabase,
   primitiveId: number,
 ): Promise<string[]> {
-  const rows = await strokesDb.getAllAsync<{ literal: string }>(
+  const rows = await courseDb.getAllAsync<{ literal: string }>(
     "SELECT DISTINCT literal FROM kanji_primitives WHERE primitive_id = ? ORDER BY literal",
     [primitiveId],
   );
@@ -385,16 +387,16 @@ export async function getKanjiUsingPrimitiveAsync(
 }
 
 /**
- * Get the synonym set for an RTK keyword from the strokes tier (async).
+ * Get the synonym set for an RTK keyword from the course file (async).
  * Bidirectional: matches rows where the keyword is either side of a pair, so
  * "house"→"home" and "home"→"house" both resolve. Returns lowercased words.
  */
 export async function getSynonymsForKeywordAsync(
-  strokesDb: SQLite.SQLiteDatabase,
+  courseDb: SQLite.SQLiteDatabase,
   keyword: string,
 ): Promise<string[]> {
   const kw = keyword.toLowerCase();
-  const rows = await strokesDb.getAllAsync<{ word: string }>(
+  const rows = await courseDb.getAllAsync<{ word: string }>(
     `SELECT synonym AS word FROM keyword_synonyms WHERE keyword = ?
      UNION
      SELECT keyword AS word FROM keyword_synonyms WHERE synonym = ?`,
@@ -447,17 +449,4 @@ export async function getKanjiUsingRadicalAsync(
     [...params, radical, limit],
   );
   return { kanji: rows.map(rowToKanjiCharacter), total: Number(rows[0]?.total ?? 0) };
-}
-
-/** Get kanji literals for a JLPT level (null = non-jouyou). */
-export async function getKanjiLiteralsByJlptAsync(
-  db: SQLite.SQLiteDatabase,
-  level: number | null,
-): Promise<string[]> {
-  const sql =
-    level === null
-      ? "SELECT literal FROM kanji_characters WHERE jlpt_level IS NULL"
-      : "SELECT literal FROM kanji_characters WHERE jlpt_level = ?";
-  const rows = await db.getAllAsync<{ literal: string }>(sql, level === null ? [] : [level]);
-  return rows.map((r) => r.literal);
 }

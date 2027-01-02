@@ -19,23 +19,33 @@ vi.mock("react-native", () => ({
     onPress,
     disabled,
     className,
+    accessibilityLabel,
   }: {
     children?: React.ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     className?: string;
+    accessibilityLabel?: string;
   }) => (
-    <button onClick={onPress} disabled={disabled} data-class={className}>
+    <button
+      onClick={onPress}
+      disabled={disabled}
+      data-class={className}
+      aria-label={accessibilityLabel}
+    >
       {children}
     </button>
   ),
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
+  Platform: { OS: "ios" },
 }));
 
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
+vi.mock("@/lib/icons", () => ({ Check: () => <i>tick</i>, X: () => <i>cross</i> }));
 vi.mock("@/components/PrimitiveChips", () => ({ PrimitiveChips: () => <span>CHIPS</span> }));
 vi.mock("@/components/MnemonicText", () => ({
   MnemonicText: ({ mnemonic }: { mnemonic?: string | null }) => <span>STORY:{mnemonic}</span>,
@@ -100,6 +110,47 @@ describe("asking the question", () => {
     expect(screen.queryByText(answer.keyword)).toBeNull();
     // The distractors keep the dictionary's wording, which is all they have.
     expect(screen.getByText(similar[0].keyword)).toBeTruthy();
+  });
+});
+
+describe("what it says of the choices", () => {
+  const shown = () =>
+    [...document.querySelectorAll("button")].filter((each) => each.textContent !== "Got it");
+  /** What each is called, by its text, and its sign. */
+  const choices = () =>
+    Object.fromEntries(
+      shown().map((each) => [
+        each.querySelector("span")!.textContent,
+        [each.ariaLabel, each.querySelector("i")?.textContent ?? null],
+      ]),
+    );
+  const UNDECIDED = [null, null];
+
+  it.each(["kanji", "keyword"] as const)("is not only green and red (%s)", (prompt) => {
+    drill({ prompt });
+    const textOf = (each: CourseFrame) => (prompt === "kanji" ? each.keyword : each.literal);
+    const undecided = Object.fromEntries([answer, ...similar].map((f) => [textOf(f), UNDECIDED]));
+    expect(choices()).toEqual(undecided);
+    fireEvent.click(screen.getByText(textOf(similar[0])));
+    expect(choices()).toEqual({
+      ...undecided,
+      [textOf(answer)]: [`${textOf(answer)}, right`, "tick"],
+      [textOf(similar[0])]: [`${textOf(similar[0])}, wrong`, "cross"],
+    });
+  });
+
+  it("has one tick after a right answer, which keeps the learner's own keyword", () => {
+    drill({ keyword: "sunshine" });
+    fireEvent.click(screen.getByText("sunshine"));
+    expect(choices()).toEqual({
+      ...Object.fromEntries(similar.map((f) => [f.keyword, UNDECIDED])),
+      sunshine: ["sunshine, right", "tick"],
+    });
+  });
+
+  it("leaves the sign its room beside a long keyword", () => {
+    drill();
+    for (const each of shown()) expect(each.dataset.class).toContain("px-7");
   });
 });
 

@@ -112,6 +112,34 @@ export function nounsEndingIn(word: string, before: string, onPage: string): str
   return isKanji(inFront) && (kana.startsWith("い") || TTE.test(kana)) ? [inFront + kanji] : [];
 }
 
+/** One spelling as an entry has it. */
+interface SpelledWord {
+  kana: string;
+  common: boolean;
+  /** Whether the spelling is a usual one of the entry, or its headword. */
+  isUsual: boolean;
+}
+
+/** What する has as well as a verb in す, or alone, 脱出せざる. Not 感染さない, 噴出そう, 噴出せば and 噴出すな, which only that verb has. */
+const FORM_OF_SURU = /^(?:し|さ[れせ]|せ(?:[ずよぬんる]|ざ|し)|す(?:べ|[られ]|りゃ|ま[いじ]))/;
+
+/** The noun that stands with する in `onPage`, where a form of `verb` begins as well: 指示 in 指示した for 指示す. */
+export function nounBeforeSuru(verb: string, onPage: string): string | null {
+  const [, noun] = /^(\p{Script=Han}{2,})す$/u.exec(verb) ?? [];
+  return noun && onPage.startsWith(noun) && FORM_OF_SURU.test(onPage.slice(noun.length))
+    ? noun
+    : null;
+}
+
+/**
+ * Whether 指示した is しじ with する and not さししめす, which is hardly ever spelled so. 貸出した is かしだした either
+ * way, 相対す is the headword of あいたいす, and 産出 is no commoner than 生み出す.
+ */
+export function isNounBeforeSuru(verb: SpelledWord, noun: SpelledWord): boolean {
+  const isItsStem = noun.kana === verb.kana.replace(/す$/, "し");
+  return !verb.isUsual && noun.common && noun.isUsual && !isItsStem;
+}
+
 interface UndoneForm {
   word: string;
   reasons: readonly string[];

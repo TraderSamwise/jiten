@@ -10,7 +10,7 @@
     <nav><a href="/">Jiten</a> <a href="/support">Support</a></nav>
     <main>
       <h1>Privacy policy</h1>
-      <p class="quiet">Last updated: 31 December 2026</p>
+      <p class="quiet">Last updated: 2 January 2027</p>
       <p>
         Jiten is a Japanese dictionary, reader and flashcard app. This policy is for the app and for
         jiten.tokyo.
@@ -30,12 +30,22 @@
         dictionary is there too, so searches in it run on your device. A backup of your device, such
         as iCloud, can include this data.
       </p>
+      <p>
+        If your data on a phone cannot be opened and you reset it, the phone keeps one copy of the
+        old data. It goes when you delete all of your data or your account.
+      </p>
+      <p>
+        On the website the address of a page shows what is open, such as a word, a list or the words
+        of a search. Our server gets this address only when it is loaded, for example if you reload
+        the page or open it from a bookmark.
+      </p>
 
       <h2>What an account adds</h2>
       <p>
         Our sign-in service Clerk keeps your email address and password. For each device or browser
         you sign in on, it keeps when you signed in and last used Jiten, and can keep the internet
-        address, the city and country that belong to it, the kind of device and the browser.
+        address, the city and country that belong to it, the kind of device and the browser. It also
+        keeps when you made your account, and which trial features are switched on for it.
       </p>
       <p>
         Where Jiten offers to sign you in with Apple or Google, you need no password. Clerk then
@@ -45,25 +55,41 @@
       </p>
       <p>A cloud database keeps a copy of:</p>
       <ul>
-        <li>your lists with their study settings, and your flashcards with their progress;</li>
-        <li>a summary of each practice session, and the words you mix up;</li>
+        <li>
+          your lists with their study settings, your place in the built-in lists and their study
+          settings, and your flashcards with their progress;
+        </li>
+        <li>
+          a summary of each practice session, from which your other devices show your streak and
+          calendar: the list and the kind of practice, when it began, how long it took, and for each
+          day your first and last answer, how many there were, how many of them were right or given
+          after help, the time they took, and the time zone; and the words you mix up;
+        </li>
         <li>your course progress and kanji notes;</li>
         <li>
-          the books and articles you saved to your library, with their text, your place in them and
-          the readings you corrected.
+          the books and articles you saved to your library, with their text, title, author and web
+          addresses, your place in them and the size of their letters;
         </li>
+        <li>the readings you corrected, also in books that you did not save.</li>
       </ul>
       <p>
-        It has no copy of your single reviews and answers, game scores, words marked for review,
-        your place in the built-in lists and their study settings, or what you choose in Settings.
-        An account from April 2026 or before can still have older reviews, answers and game scores
-        there.
+        It also counts, under a random name for each device or browser, how often that one has sent
+        something, so that your devices notice if the cloud has lost data and can send it again.
+      </p>
+      <p>
+        It has no copy of your single reviews and answers, game scores, words marked for review, or
+        what you choose in Settings. An account from April 2026 or before can still have older
+        reviews, answers and game scores there.
       </p>
       <p>
         To keep to limits, our server counts the requests of your account: for AI over a minute and
         over a day, for sync access over ten minutes. On the website it also counts requests to book
         sites, by a scrambled form of your internet address that changes every day. The address
         itself is not stored.
+      </p>
+      <p>
+        In its first three days an account has a lower limit for AI. So when you use AI, our server
+        asks Clerk when the account was made. The cloud copy of an account can hold up to 200 MB.
       </p>
 
       <h2>AI features</h2>
@@ -99,18 +125,30 @@
           when it starts, also if you have no account.
         </dd>
         <dt>Turso</dt>
-        <dd>The cloud database: the copy of your study data, and the counts of requests.</dd>
+        <dd>
+          The cloud database: the copy of your study data, and the counts of requests. When the app
+          asks for access to your cloud copy, our server also asks Turso how large it is, and how
+          much of it was read this month.
+        </dd>
         <dt>Vercel</dt>
         <dd>
           Our website and server run there. Its logs can have the web address of a request, with the
-          words of a book search in it, and the id of your account.
+          words of a search in it, and a name made from the id of your account. If something fails,
+          they can also have the kanji of a story, or an error message from another service.
         </dd>
         <dt>OpenAI</dt>
         <dd>AI features, if you allow them: the text listed above, sent by our server.</dd>
+        <dt>GitHub</dt>
+        <dd>
+          The app on a phone downloads the dictionary and the recordings of words from there. When
+          it starts, it asks there for newer ones. It takes whole files, so GitHub does not learn
+          which words you look up.
+        </dd>
         <dt>Cloudflare</dt>
         <dd>
-          The dictionary files are downloaded from there. On the website it also checks that whoever
-          signs up is not a bot.
+          The website downloads the dictionary from there. It also fetches the recording of a word
+          as you play it, or shortly before in study and games, together with those of some 15 other
+          words. Cloudflare also checks that whoever signs up on the website is not a bot.
         </dd>
         <dt>Expo</dt>
         <dd>
@@ -123,8 +161,11 @@
         <dd>
           Reports of errors, if they are switched on in the version you use: the kind of error, when
           and where in the code of the app it happened, the version of the app, and the kind and
-          version of your system or browser. What you write, read, search for or open is not in
-          them, and neither is your account. A device sends about ten a day at most.
+          version of your system or browser. On the website a report can also say that the browser
+          stopped something the page is not meant to load, or would have stopped it: what kind of
+          thing it was, and which of our services it came from or, if it was a script or a frame,
+          which site, and whether it was in the reader. What you write, read, search for or open is
+          not in them, and neither is your account. A device sends about ten a day at most.
         </dd>
         <dt>Book and article sites</dt>
         <dd>
@@ -132,8 +173,9 @@
           novels, it receives the words you type. A search of Aozora Bunko runs on your device, in a
           list downloaded from there. The app asks these sites directly. The website asks them
           through our server, so they see the kind of your browser, but not your internet address. A
-          few books of Aozora Bunko lie on other sites, which your browser asks directly. The
-          picture of an article comes from the site of the article.
+          few books of Aozora Bunko lie on other sites, which your browser asks directly. Your
+          device asks for the picture of an article at the address that the article gives for it,
+          which can be on another site.
         </dd>
         <dt>Apple or Google</dt>
         <dd>
@@ -142,7 +184,11 @@
           you sign in with Apple or Google, that company learns that you use Jiten.
         </dd>
         <dt>Other apps and sites</dt>
-        <dd>If you open a word or a text in one of them, it receives that word or text.</dd>
+        <dd>
+          If you open a word or a text in one of them, it receives that word or text. Google
+          Translate only opens, without the text. For Claude and ChatGPT, Jiten copies the text and
+          the title of the book, for you to paste there.
+        </dd>
         <dt>Us</dt>
         <dd>If you write to us, we receive your email address and what you write.</dd>
       </dl>
@@ -184,9 +230,19 @@
         <li>
           Lists, flashcards, books, notes, course progress and the words you mix up are only marked
           as deleted, on the device and in the cloud, so that a backup can bring them back. The same
-          is true when you delete a single list or book, or take a book out of your library. All of
-          it is removed when you delete your account. Removing the app removes your study data from
-          the device.
+          is true when you delete a single list or book. All of it is removed when you delete your
+          account. Removing the app removes your study data from the device.
+        </li>
+        <li>
+          The text of a deleted book or article can go earlier. With an account it goes with a sync,
+          30 days or more after the deletion, of a device that still has it: there and in the cloud.
+          If none of your devices has it any more, the cloud keeps it until you delete your account.
+          A device that has not heard of the deletion can still bring the book back. On a device
+          that never had an account the text goes at once.
+        </li>
+        <li>
+          A book that you only take out of your library is not deleted. It stays among the recent
+          ones until newer ones take its place, and the cloud keeps its text.
         </li>
       </ul>
       <p>
@@ -197,9 +253,10 @@
         devices, until you remove the app or clear the data of the website there.
       </p>
       <p>
-        After that, the counts of requests go within days. Our services delete their logs, error
-        reports and backups after some time. If you cannot sign in any more, write to us from the
-        email address of the account.
+        Once the account is gone, our server also deletes the cloud database itself. The counts of
+        requests go within days. Our services delete their logs, error reports and backups after
+        some time. If you cannot sign in any more, write to us from the email address of the
+        account.
       </p>
       <p>
         If you signed in with Apple or Google, Jiten can stay on the list of apps in your account

@@ -16,6 +16,7 @@ vi.mock("react-native", () => ({
   Pressable: box,
   ScrollView: box,
   View: box,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: box },
@@ -31,6 +32,8 @@ vi.mock("react-native-gesture-handler", () => {
 });
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ useIsSignedOut: () => false }));
+vi.mock("@/components/SignInButton", () => ({ SignInButton: () => null }));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
@@ -38,6 +41,7 @@ vi.mock("@/components/EntrySummary", () => ({
   EntrySummary: ({ inlineMeta }: { inlineMeta?: React.ReactNode }) => inlineMeta ?? null,
 }));
 vi.mock("@/components/BookmarkPopover", () => ({ BookmarkPopover: box }));
+vi.mock("@/hooks/useSmallDictionary", () => ({ useSmallDictionary: () => null }));
 vi.mock("@/lib/icons", () => ({ Bookmark: box, ChevronLeft: box, ChevronRight: box, X: box }));
 vi.mock("@/stores/bookmarks", () => ({ useBookmarkStore: () => new Set() }));
 vi.mock("@/hooks/useQuickBookmark", () => ({ useQuickBookmark: () => ({}) }));

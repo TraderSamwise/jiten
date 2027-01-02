@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { useRouter } from "expo-router";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Dialog } from "@/components/ui/dialog";
+import { useIsSignedOut } from "@/lib/auth";
 import { ChevronRight } from "@/lib/icons";
 
 interface GamesModalProps {
@@ -12,6 +14,17 @@ interface GamesModalProps {
 }
 
 type Game = "typing-game" | "context-game" | "fill-blank" | "connect-game";
+
+function AiNote() {
+  const needsAccount = useIsSignedOut();
+  return (
+    <Text className="mt-0.5 text-xs text-muted-foreground">
+      {needsAccount
+        ? "The sentences are written by AI. Needs a free account."
+        : "The sentences are written by AI."}
+    </Text>
+  );
+}
 
 export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
   const router = useRouter();
@@ -41,7 +54,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Typing Game</Text>
             <Text className="text-sm text-muted-foreground">Type readings as words flow by</Text>
           </View>
@@ -58,11 +71,12 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Read in Context</Text>
             <Text className="text-sm text-muted-foreground">
               Type the reading of the highlighted word
             </Text>
+            <AiNote />
           </View>
           {loading === "context-game" ? (
             <ActivityIndicator size="small" />
@@ -77,11 +91,12 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Fill in the Blank</Text>
             <Text className="text-sm text-muted-foreground">
               Choose the word that completes the sentence
             </Text>
+            <AiNote />
           </View>
           {loading === "fill-blank" ? (
             <ActivityIndicator size="small" />
@@ -96,7 +111,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Connect Game</Text>
             <Text className="text-sm text-muted-foreground">
               Swipe to match kanji, readings, and meanings

@@ -90,6 +90,8 @@ describe("the order of entries that share a kana spelling", () => {
     kana?: string[];
     common?: boolean;
     misc?: (string | null)[];
+    level?: number;
+    frequency?: number;
   };
 
   /** The glosses of a tap on か or カ, where the entries are numbered in the order given. */
@@ -102,8 +104,18 @@ describe("the order of entries that share a kana spelling", () => {
       CREATE TABLE senses (entry_id INTEGER, part_of_speech TEXT, glosses TEXT, field TEXT, misc TEXT, info TEXT);
       CREATE TABLE pitch_accents (entry_id INTEGER, reading TEXT, pitch_number INTEGER);
     `);
-    rows.forEach(({ gloss, kanji, kana = ["か"], common = true, misc = [null] }, i) => {
-      db.prepare("INSERT INTO entries VALUES (?, ?, NULL)").run(i, Number(common));
+    // Dictionaries before version 32 have no such column.
+    if (rows.some(({ frequency }) => frequency !== undefined))
+      db.exec("ALTER TABLE entries ADD COLUMN frequency INTEGER");
+    rows.forEach((row, i) => {
+      const { gloss, kanji, kana = ["か"], common = true, misc = [null], level = null } = row;
+      db.prepare("INSERT INTO entries (id, common, jlpt_level) VALUES (?, ?, ?)").run(
+        i,
+        Number(common),
+        level,
+      );
+      if (row.frequency !== undefined)
+        db.prepare("UPDATE entries SET frequency = ? WHERE id = ?").run(row.frequency, i);
       if (kanji) db.prepare("INSERT INTO kanji VALUES (?, ?, 1, NULL)").run(i, kanji);
       for (const text of kana) {
         db.prepare("INSERT INTO kana VALUES (?, ?, 'ka', 1, NULL)").run(i, text);
@@ -129,6 +141,18 @@ describe("the order of entries that share a kana spelling", () => {
       { gloss: "question", misc: [null] },
     ];
     expect(await order(rows)).toEqual(["that", "question", "smell", "mosquito"]);
+  });
+
+  it("goes by the frequency the dictionary has, and by the level where it has none", async () => {
+    const kana = ["かんじ"];
+    const script = { gloss: "Chinese character", kanji: "漢字", kana, level: 5 };
+    const sense = { gloss: "feeling", kanji: "感じ", kana, level: 3 };
+    expect(await order([sense, script], "かんじ")).toEqual(["Chinese character", "feeling"]);
+    const counted = [
+      { ...script, frequency: 334 },
+      { ...sense, frequency: 427 },
+    ];
+    expect(await order(counted, "かんじ")).toEqual(["feeling", "Chinese character"]);
   });
 
   it("does not put them before a common word", async () => {

@@ -2,6 +2,7 @@ import React from "react";
 import { View } from "react-native";
 import { PressableCard } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
+import { frequencyLabel, schoolLabel } from "@/lib/kanji-labels";
 import { Badge } from "@/components/ui/badge";
 import { useTabRouter } from "@/lib/navigation";
 import type { KanjiCharacter } from "@/db/types";
@@ -32,10 +33,10 @@ export const KanjiCard = React.memo(function KanjiCard({ kanji }: KanjiCardProps
             </Text>
           )}
           <View className="flex-row flex-wrap gap-1.5 mt-1.5">
-            {kanji.grade != null && <Badge variant="secondary" label={`Grade ${kanji.grade}`} />}
+            {kanji.grade != null && <Badge variant="secondary" label={schoolLabel(kanji.grade)} />}
             {kanji.jlptLevel != null && <Badge variant="secondary" label={`N${kanji.jlptLevel}`} />}
             {kanji.frequencyRank != null && (
-              <Badge variant="outline" label={`#${kanji.frequencyRank}`} />
+              <Badge variant="outline" label={frequencyLabel(kanji.frequencyRank)} />
             )}
           </View>
         </View>

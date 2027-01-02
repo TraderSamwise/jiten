@@ -25,8 +25,8 @@ describe("formatDownloadedDataDebugLines", () => {
         },
         backgroundStatus: [
           { key: "audio", label: "Audio", state: "ready", progress: 1 },
-          { key: "strokes", label: "Stroke data", state: "error", progress: 0 },
-          { key: "extended", label: "Extended data", state: "ready", progress: 1 },
+          { key: "strokes", label: "Stroke order", state: "error", progress: 0 },
+          { key: "extended", label: "Names and counters", state: "ready", progress: 1 },
         ],
       }),
     ).toEqual([

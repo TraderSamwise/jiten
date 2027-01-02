@@ -3,6 +3,7 @@ import { practiceEvents, practiceSessions, confusionPairs, confusionEvents } fro
 import { generateId } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
 import { getDayShift } from "./day-boundary";
+import { daysOfSession } from "./session-days";
 
 export type PracticeMode =
   | "flashcard"
@@ -11,6 +12,7 @@ export type PracticeMode =
   | "voice"
   | "context_game"
   | "fill_blank_game"
+  | "connect_game"
   // The RTK course's drills (app/(tabs)/learn): one mode per exercise, so the
   // practice history separates recognising a frame from producing it.
   | "rtk_recognise"
@@ -77,6 +79,11 @@ export async function deleteSessionAnswer(
   await db.delete(practiceEvents).where(inArray(practiceEvents.id, last));
 }
 
+function daysOf(sessionId: string) {
+  const [before, after] = daysOfSession("?").split("?");
+  return sql<string>`${sql.raw(before)}${sessionId}${sql.raw(after)}`;
+}
+
 export async function logSessionSummary(
   db: UserDrizzle,
   summary: {
@@ -85,6 +92,7 @@ export async function logSessionSummary(
     practiceMode: PracticeMode;
     startedAt: string;
     durationMs: number;
+    /** Without those after help, which are in no accuracy. */
     totalItems: number;
     correctCount: number;
   },
@@ -100,6 +108,7 @@ export async function logSessionSummary(
       durationMs: Math.max(0, summary.durationMs),
       totalItems: summary.totalItems,
       correctCount: summary.correctCount,
+      days: daysOf(summary.sessionId),
     })
     .onConflictDoNothing();
 }

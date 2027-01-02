@@ -49,10 +49,10 @@ describe("the list", () => {
 
 describe.skipIf(!hasBothDbs)("a word in kana", () => {
   it.each([
-    // What was first is second.
-    ["やっと家に[ついた]。", ["着く", "吐く"]],
-    ["服に泥が[ついた]。", ["付く", "吐く"]],
-    ["彼は高い地位に[ついた]。", ["就く", "吐く"]],
+    // What was first is second: 吐く, or 点く by its frequency, which dictionaries have from version 32 on.
+    ["やっと家に[ついた]。", ["着く", expect.stringMatching(/^[吐点]く$/)]],
+    ["服に泥が[ついた]。", ["付く", expect.stringMatching(/^[吐点]く$/)]],
+    ["彼は高い地位に[ついた]。", ["就く", expect.stringMatching(/^[吐点]く$/)]],
     ["休みを[とった]。", ["取る", "摂る"]],
     ["彼らの[うち]の一人だ。", ["内", "家"]],
     ["[いつか]会おう。", ["何時か", "５日"]],
@@ -124,6 +124,7 @@ describe.skipIf(!hasBothDbs)("a form in kana that is a noun too", () => {
     ["赤い服を[きています]。", "着る"],
     ["早い[し]安い。", "し"],
     ["白い[いただき]に立つ。", "頂"],
+    ["炎の[ごとく]燃える。", "如く"],
   ])("is the other word where that is meant: %s", async (sentence, expected) => {
     expect((await tap(sentence))[0]).toBe(expected);
   });

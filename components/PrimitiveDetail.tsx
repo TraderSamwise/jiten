@@ -3,7 +3,7 @@ import { View, ScrollView, ActivityIndicator } from "react-native";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
-import { DataNotReady } from "@/components/DataNotReady";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { LoadFailed } from "@/components/LoadFailed";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
 import type { Frames } from "@/db/course";
@@ -17,6 +17,7 @@ import {
   getKanjiBatchAsync,
 } from "@/db/kanji-search";
 import type { Primitive, KanjiCharacter } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface PrimitiveDetailProps {
   primitiveId: number;
@@ -33,6 +34,7 @@ const byHeisigThenFrequency = (frames: Frames) => (a: KanjiCharacter, b: KanjiCh
 };
 
 export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
+  const side = useSidePadding("list", "px-4");
   const { dictDb, course, isReady } = useDatabase();
   const tabRouter = useTabRouter();
   const [primitive, setPrimitive] = useState<Primitive | null>(null);
@@ -44,14 +46,13 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
   useEffect(() => {
     if (!isReady) return;
     // It downloads in the background.
-    const courseDb = course?.db;
-    if (!courseDb) {
+    if (!course) {
       setStatus("no-tier");
       return;
     }
     let cancelled = false;
     setStatus("loading");
-    getPrimitiveAsync(courseDb, primitiveId)
+    getPrimitiveAsync(course.db, primitiveId)
       .then(async (prim) => {
         if (cancelled) return;
         if (!prim) {
@@ -60,7 +61,7 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
         }
         setPrimitive(prim);
         try {
-          const literals = await getKanjiUsingPrimitiveAsync(courseDb, primitiveId);
+          const literals = await getKanjiUsingPrimitiveAsync(course.db, primitiveId);
           if (cancelled) return;
           const list =
             dictDb && literals.length > 0 ? await getKanjiBatchAsync(dictDb, literals) : [];
@@ -93,7 +94,7 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
   if (status === "no-tier") {
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <DataNotReady what="This page" file="strokes" />
+        <CourseNotReady />
       </View>
     );
   }
@@ -118,7 +119,10 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
   }
 
   return (
-    <ScrollView className="flex-1 bg-background px-4 pt-4">
+    <ScrollView
+      className="flex-1 bg-background pt-4"
+      contentContainerStyle={{ paddingHorizontal: side }}
+    >
       {/* Hero: the primitive's shape (real glyph, or RTK-font substitute) over its keyword. */}
       <View className="mb-4 items-center">
         <PrimitiveGlyph
