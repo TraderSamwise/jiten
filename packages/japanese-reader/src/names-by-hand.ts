@@ -62,29 +62,32 @@ const PERSON_OVER_WORD: ReadonlyMap<string, string> = new Map([
 /** Where some of them are the word: 兵部大輔 たいふ, 本田に植える ほんでん, 伸子で張る しんし and 晶子の大きさ しょうし. */
 const NOT_BEHIND: ReadonlyMap<string, RegExp> = new Map([["大輔", /[部務内蔵膳]$/]]);
 const NOT_BEFORE: ReadonlyMap<string, RegExp> = new Map([
-  ["本田", /^(?:[にへ](?:植|移|定植)|移植|準備|整地)/],
+  ["本田", /^(?:[にへ](?:植|移|定植)|移植|準備|整地|の(?:雑草|水|土)|を耕)/],
+  ["神田", /^(?:で(?:稲|お?田植)|の稲)/],
   ["牧野", /^(?:法|組合|改良|管理|で放牧)/],
   ["伸子", /^(?:張|で(?:張|布|反物))/],
   ["晶子", /^(?:径|サイズ|の(?:大きさ|サイズ|成長|粒|径))/],
+  // People are called so too, 二神さん, but with 様 these are gods, a holy tree and a shrine.
+  ...["二神", "三神", "神木", "本宮"].map((word): [string, RegExp] => [word, /^(?:様|さま)/]),
 ]);
 
-/** Common words that are persons before a title. Any other is the word: 一生君を守る, 正直君には and 照明さん. */
+/** Common words that are persons before a title. Any other is the word: 一生君を守る, 正直君には, 照明さん and 英雄様. */
 const CALLED_LIKE_COMMON_WORD = new Set(
   (
     "高山 新田 三輪 平野 青山 陽子 根本 中原 川口 二宮 山村 英明 大山 大木 水上 浅見 真理 山川 川原 遠山 難波 水田 内海 下山 " +
-    "小口 河原 克明 正則 高見 本山 高原 桑田 田畑 内野 大作 最上 山野 四方 一義 杏子 容子 小竹 下野 米倉 千里 万里 里子 三角 " +
+    "小口 河原 克明 正則 高見 本山 高原 桑田 田畑 内野 大作 最上 山野 四方 一義 杏子 容子 小竹 下野 米倉 千里 万里 三角 " +
     "直行 俊英 花柳 石神 素子 下地 安保 中元 町村 中道 新居 油井 米蔵 平方 高峰 相場 島内 小形 完治 安住 主計 金石 梨子 川下 " +
-    "一元 風太郎 一色 英雄 正義 忠義 孝行 一男"
+    "一元 風太郎 一色 正義 忠義 一男"
   ).split(" "),
 );
 /** Uncommon ones that are no person even so: words for somebody, 貴人さま, and those that can stand alone, 平生君は. */
 const NEVER_CALLED_SO = new Set(
-  "武人 貴人 家長 国司 大黒 五男 平生 七生 万代 千年 年子 太平".split(" "),
+  "武人 貴人 美姫 家長 国司 大黒 五男 平生 七生 万代 千年 年子 太平".split(" "),
 );
 
 /** A title behind a word, and not 様式, 様々, 様に, 君主, 氏族 or 氏名. Nor a profession, as 新人選手 and 宣伝部長 are words. */
 const TITLE_BEHIND_WORD =
-  /^(?:さん(?!ざん)|ちゃん(?!と)|くん|さま(?![ざよた])|先生|君(?![主臨子国王]|が代)|[様樣](?![式々子相態変な]|に[^、はも])|氏(?![名族神寺素])|殿(?![堂様内下])|[嬢孃])/;
+  /^(?:さん(?!ざん)|ちゃん(?!と)|くん(?!だり)|さま(?![ざよた])|先生|君(?![主臨子国王]|が代)|[様樣](?![式々子相態変な]|に[^、はも])|氏(?![名族神寺素])|殿(?![堂様内下])|[嬢孃])/;
 
 interface NameRow {
   kanjiForm: string | null;

@@ -4357,9 +4357,9 @@ published lists of 2024 and 2025 print with a reading, 101 were read so, and 120
 竜之助 of Daibosatsu Pass, たつのすけ.
 
 **A person over a word** (`PERSON_OVER_WORD`). 23 words are persons at every place in the texts, or the word is read so too, 大石 and 山下, but for 牧野 below. Five of them are in no text and rest on the counts: 郁子 むべ, 清美 せいび, 俊彦 しゅんげん, 勇夫 ゆうふ and 竜馬 りゅうめ.
-Four are the word at some places, 兵部大輔 たいふ, 本田に植える ほんでん, 伸子で張る しんし and 晶子の大きさ しょうし (`NOT_BEHIND`, `NOT_BEFORE`). The texts are mostly older, and hide what a modern one means: 光子 the photon, 三輪トラック, 順子 in mahjong, 白石 in go, 山名の由来 and 寺の山内.
+Five are the word at some places, 兵部大輔 たいふ, 本田に植える ほんでん, 神田で稲を刈る しんでん, 伸子で張る しんし and 晶子の大きさ しょうし (`NOT_BEHIND`, `NOT_BEFORE`). The texts are mostly older, and hide what a modern one means: 光子 the photon, 三輪トラック, 順子 in mahjong, 白石 in go, 山名の由来 and 寺の山内.
 So these are persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are 531.
-Of the 167 common ones only 80 are so called, 高山 and 大作 (`CALLED_LIKE_COMMON_WORD`), as 君 is きみ in 一生君を守る and 正直君には, and 照明さん lights the stage. Of the uncommon ones all but 12, 貴人さま and 平生君は (`NEVER_CALLED_SO`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
+Of the 167 common ones only 77 are so called, 高山 and 大作 (`CALLED_LIKE_COMMON_WORD`), as 君 is きみ in 一生君を守る and 正直君には, 照明さん lights the stage and 英雄様 is a hero. 神木様 and 二神様 are holy, though 二神さん is somebody. Of the uncommon ones all but 13, 貴人さま and 平生君は (`NEVER_CALLED_SO`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
 文明様式 and 西方君主, which only begin like a title. 兵部大輔殿 is たいふ with a title too. **It stays the word and changes only its reading**, so that 石油会社 still cuts 大石 and 下り 山下. A tap asks it for the word it has found, or 田 of 本田家 would say ほんでん, as 田家 is a name.
 
 **A name that ends inside a word.** `isCutByWord` asks for a common word. Any word in kanji cuts a name now that fewer than 20 people were seen with, if it
