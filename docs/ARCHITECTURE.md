@@ -1003,6 +1003,13 @@ over a `BroadcastChannel`.
 `db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
 Only the worker, OPFS and IndexedDB are modelled there.
 
+### What the browser may delete
+
+Without an account the library of the website is in the browser alone, which may delete what a site has stored if space runs out, or if nobody comes for a while. `lib/website-library.ts` does two things about it, and nothing on phones:
+
+- **It has the browser keep the data** (`navigator.storage.persist()`) once there is a list of the user's own, a studied card, a note on a kanji or a book that was begun, but not within 12 hours of the first visit, as Firefox asks the user. Chrome and Safari decide by themselves. If they refuse, they are asked again after 30 days.
+- **It says so if the library is gone.** A note in `localStorage` tells that there was something in it. If `user.db` has to be made anew all the same, `LostLibraryNotice` names the two ways back, signing in and Import Data, until the user closes it or has something here again. It does not come with an account, as the sync brings everything back, nor after a reset on the recovery screen. If the browser deleted the note as well, nothing can be told.
+
 ### The journal of `user.db` on web
 
 `user.db` uses `PRAGMA journal_mode = TRUNCATE` with SQLite's default of flushing at every commit. Until JTN-68 the journal was in memory, so a page that died while it wrote left half a write behind and nothing to undo it with.
