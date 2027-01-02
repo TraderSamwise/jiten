@@ -67,7 +67,7 @@ Measured on a Mac in the `hermes` that React Native 0.81.5 brings, against Node 
 Not measured: Android, where Hermes asks Java for the forms.
 
 Not mended, on any device: the search for names takes ﾔﾏﾀﾞ and ｔａｎａｋａ as they are and finds nothing, and a typed answer in
-half-width letters is wrong. A book keeps its half-width letters on the page, and a tap on ﾊﾟﾝ finds nothing. Taps have to be
+half-width kana is wrong. A book keeps its half-width letters on the page, and a tap on ﾊﾟﾝ finds nothing. Taps have to be
 measured over the corpus before that changes.
 
 `test/normalize-on-iphone.ts` makes Node answer as the phone does, for tests.
