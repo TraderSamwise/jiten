@@ -1586,7 +1586,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `letter_sizes_noted`      | `1` if each size that the cloud did not have is noted, or after a restore the books left (JSON)  |
 | `unsent_changes_queued`   | `queueUnsentChanges()` has run                                                                   |
 | `cards_moved_in_cloud`    | `moveCardsInCloud()` has run. Empty means not yet                                                |
-| `mark_in_cloud`           | The key that counts its pushes there, the count known, and version and tag of its last push      |
+| `mark_in_cloud`           | The key in the cloud that counts its pushes, the count known, and the last one's version and tag |
 | `last_change_stored`      | The mark of the last `writeForSure()`                                                            |
 | `sessions_cleared_until`  | The server's date that this device last carried out                                              |
 | `sessions_cleared_here`   | When the practice history was cleared here, until it is sent                                     |
