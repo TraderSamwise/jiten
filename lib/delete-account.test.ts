@@ -34,6 +34,8 @@ const net = vi.hoisted(() => ({
   owner: "ann",
   factors: [] as object[],
   secrets: [] as string[],
+  wantsMore: false,
+  silent: false,
   sent: [] as string[],
 }));
 
@@ -91,6 +93,7 @@ function verify(pathname: string, body: URLSearchParams) {
       },
       client: client(),
     });
+  if (net.silent) return new Promise<Response>(() => {});
   if (!pathname.startsWith("/v1/client/sessions/s1/verify")) return json({}, 404);
   if (!net.exists || !net.hasSession)
     return json({ errors: [{ code: "resource_not_found", message: "gone" }] }, 404);
@@ -106,7 +109,7 @@ function verify(pathname: string, body: URLSearchParams) {
     return json({ errors: [{ code, message: "no", meta: {} }] }, 422);
   }
   net.ages = [0, (net.ages as number[])[1]];
-  return said("complete");
+  return said(net.wantsMore ? "needs_second_factor" : "complete");
 }
 async function answer(to: string | URL, { body }: RequestInit = {}) {
   const { pathname, searchParams } = new URL(String(to));
@@ -149,7 +152,7 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     for (const level of ["log", "warn", "error"] as const)
       vi.spyOn(console, level).mockImplementation(() => {});
     Object.assign(net, { fate: "answered", down: false, online: true, exists: true, sent: [] });
-    Object.assign(net, { factors: [PASSWORD, CODE], secrets: [] });
+    Object.assign(net, { factors: [PASSWORD, CODE], secrets: [], wantsMore: false, silent: false });
     Object.assign(net, {
       canDeleteSelf: true,
       ages: undefined,
@@ -351,6 +354,29 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
       // Nor would it if the dialog took it for right.
       await expect(deletion.check(true)).rejects.toThrow(OldSignInError);
       expect(wasAsked()).toBe(false);
+    });
+
+    it("does not take a password for enough if Clerk wants more", async () => {
+      const owner = await accountDeletion(clerk, "ann").askOwner();
+      net.wantsMore = true;
+      await expect(owner.prove("password", "right")).rejects.toThrow(/sign out, sign in again/);
+    });
+
+    it("says so if the session has ended elsewhere", async () => {
+      const deletion = accountDeletion(clerk, "ann");
+      const owner = await deletion.askOwner();
+      net.hasSession = false;
+      for (const work of [owner.prove("password", "right"), owner.sendCode(), deletion.askOwner()])
+        expect(await failureOf(work)).toBe("You are no longer signed in to this account.");
+    });
+
+    it("does not wait for ever for an answer", async () => {
+      vi.useFakeTimers();
+      const owner = await accountDeletion(clerk, "ann").askOwner();
+      net.silent = true;
+      const failure = failureOf(owner.prove("password", "right"));
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(await failure).toMatch(/could not be reached/);
     });
 
     it("sends a code to the address of the account", async () => {

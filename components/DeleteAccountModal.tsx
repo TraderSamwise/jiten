@@ -16,7 +16,7 @@ import type { WrappedUserDb } from "@/db/user-db";
 import { useAiAllowed } from "@/hooks/useAiAllowed";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
 import { useAuth } from "@/lib/auth";
-import { clerkErrorMessage } from "@/lib/clerk-errors";
+import { clerkErrorMessage, SignInError } from "@/lib/clerk-errors";
 import {
   OldSignInError,
   UnclearAccountError,
@@ -25,6 +25,9 @@ import {
 } from "@/lib/delete-account";
 import { forgetNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { reasonOf } from "@/lib/reason-of";
+
+const NOT_OPEN =
+  "Your library is not open at the moment, so nothing was deleted. Please try again.";
 
 interface DeleteAccountModalProps {
   visible: boolean;
@@ -163,6 +166,8 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
 
   const proveAndDelete = ({ owner, deletion }: NonNullable<typeof asked>) =>
     run(async () => {
+      // The button is off then, but not the field.
+      if (!userDb) throw new SignInError(NOT_OPEN);
       await owner.prove(way, secret);
       forgetOwner();
       await handleDelete(deletion);

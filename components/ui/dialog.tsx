@@ -94,6 +94,7 @@ function Dialog({
       <KeyboardAvoidingView
         className="flex-1 justify-center px-6"
         // It has the padding at the bottom to itself, so the edge there is a margin of the content.
+        enabled={hasField}
         behavior={hasField ? "padding" : undefined}
         style={{ paddingTop: edge }}
       >

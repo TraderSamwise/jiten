@@ -114,10 +114,13 @@ function isSignInOld(token: string, hasProved: boolean): boolean {
   );
 }
 
+const SIGNED_OUT = "You are no longer signed in to this account.";
+
 /** On a phone, or in a browser that is offline, a request that fails ends with nothing in it. */
 async function verification(request: Promise<Verification>): Promise<Verification> {
   let isLate = false;
   const result = await withLimit(request, SESSION_LIMIT_MS, () => (isLate = true)).catch((err) => {
+    if (isSessionGone(err)) throw new SignInError(SIGNED_OUT, { cause: err });
     throw isLate ? new SignInError(NO_CONNECTION, { cause: err }) : err;
   });
   if (!result.status) throw new SignInError(NO_CONNECTION);
@@ -154,8 +157,7 @@ export function accountDeletion(clerk: ClerkState, userId: string): AccountDelet
     async askOwner() {
       // Kept, so that what is proved is proved for this account, whoever signs in meanwhile.
       const { session, user } = clerk;
-      if (!session || user?.id !== userId)
-        throw new Error("You are no longer signed in to this account.");
+      if (!session || user?.id !== userId) throw new SignInError(SIGNED_OUT);
       const { supportedFirstFactors } = await verification(
         session.startVerification({ level: "first_factor" }),
       );

@@ -10,6 +10,7 @@ import {
   openPage,
   setAccountDeletion,
   settle,
+  setUserDb,
   type UserDb,
 } from "./real-pages";
 
@@ -189,11 +190,67 @@ it("deletes only the account that was asked about, whoever is signed in by then"
   await confirmDeletion();
   const other = { check: vi.fn(async () => {}), run: vi.fn(async () => {}) };
   setAccountDeletion({ ...other, askOwner: async () => owner });
+  // Draws the page again, as an account that changes does.
+  await setUserDb(null);
+  await setUserDb(db);
   await type("Password", "secret");
   await confirmDeletion();
   expect(other.check).not.toHaveBeenCalled();
   expect(other.run).not.toHaveBeenCalled();
   expect(check).toHaveBeenLastCalledWith(true);
+});
+
+it("stays as it is while the password is looked at, whatever is pressed", async () => {
+  wantProof();
+  let accept = () => {};
+  owner.prove.mockImplementation(() => new Promise<void>((resolve) => (accept = resolve)));
+  await openPage(<SettingsScreen />);
+  await press(button("Delete Account"));
+  await confirmDeletion();
+  await type("Password", "secret");
+  const field = dialog().getByLabelText("Password");
+  await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+  expect(owner.prove).toHaveBeenCalledOnce();
+
+  for (const name of ["Cancel", "Please wait...", "Send me a code instead"])
+    expect(dialog().getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
+  await act(async () => void fireEvent.keyUp(document, { key: "Escape" }));
+  await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+  await settle();
+  expect(dialog().getByLabelText("Password")).toBeTruthy();
+  expect(owner.prove).toHaveBeenCalledOnce();
+  expect(run).not.toHaveBeenCalled();
+  await act(async () => accept());
+  await settle();
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it("does not ask twice if the proof did not help, and says what does", async () => {
+  check.mockRejectedValue(new OldSignInError());
+  await openPage(<SettingsScreen />);
+  await press(button("Delete Account"));
+  await confirmDeletion();
+  await type("Password", "secret");
+  await confirmDeletion();
+  expect(said.alert.mock.calls).toEqual([
+    ["Delete Error", expect.stringMatching(/sign out, sign in again/)],
+  ]);
+  expect(dialog().queryByLabelText("Password")).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("says so if the library is not open, and keeps the password to itself", async () => {
+  wantProof();
+  await openPage(<SettingsScreen />);
+  await press(button("Delete Account"));
+  await confirmDeletion();
+  await type("Password", "secret");
+  await setUserDb(null);
+  const field = dialog().getByLabelText("Password");
+  await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+  await settle();
+  expect(owner.prove).not.toHaveBeenCalled();
+  expect(dialog().getByText(/library is not open/)).toBeTruthy();
 });
 
 it("is no longer inside Delete Data", async () => {
