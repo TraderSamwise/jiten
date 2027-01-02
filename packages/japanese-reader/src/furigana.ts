@@ -332,6 +332,8 @@ export interface NameMatch {
    * SAME spelling — see docs/reader-lookup-decisions.md.
    */
   freq: number | null;
+  /** The true count where `freq` is set by hand, 陽葵 ひまり. */
+  reallySeen?: number | null;
   /** Whether a second entry proves it a place with this reading, 新宿 by 新宿駅. */
   isPlace?: boolean;
 }
@@ -1381,7 +1383,12 @@ export async function resolveFuriganaBatch(
         if (isOtherwiseAPerson(person?.freq ?? 0, bestNameMatch.freq ?? 0))
           entry.asPerson = person?.kanaForm;
       }
-      const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
+      // 舞台 cuts 愛舞 in 愛舞台, as nobody was really seen with it.
+      const counted = nameMatches.map((match) => ({
+        ...match,
+        freq: match.reallySeen === undefined ? match.freq : match.reallySeen,
+      }));
+      const seen = nameReadingDominance(bestNameMatch, counted)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
       if (seen === 0 && !bestNameMatch.isPlace) entry.isNameNeverSeen = true;
       // Many given names of today are listed without a class, 颯太.

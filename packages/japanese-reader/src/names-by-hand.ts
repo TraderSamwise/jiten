@@ -60,15 +60,26 @@ const PERSON_OVER_WORD: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** Where some of them are the word: 兵部大輔 たいふ, 本田に植える ほんでん, 伸子で張る しんし and 晶子の大きさ しょうし. */
-const NOT_BEHIND: ReadonlyMap<string, RegExp> = new Map([["大輔", /[部務内蔵膳]$/]]);
+const NOT_BEHIND: ReadonlyMap<string, RegExp> = new Map([
+  ["大輔", /[部務内蔵膳]$/],
+  ["本山", /[御ご]$/],
+]);
 const NOT_BEFORE: ReadonlyMap<string, RegExp> = new Map([
-  ["本田", /^(?:[にへ](?:植|移|定植)|移植|準備|整地|の(?:雑草|水|土)|を耕)/],
-  ["神田", /^(?:で(?:稲|お?田植)|の稲)/],
+  ["本田", /^(?:[にへ](?:植|移|定植)|移植|準備|整地|の(?:雑草|[水土]を)|を耕)/],
+  ["神田", /^(?:で(?:稲|お?田植)|の稲[をがは刈穂])/],
   ["牧野", /^(?:法|組合|改良|管理|で放牧)/],
   ["伸子", /^(?:張|で(?:張|布|反物))/],
   ["晶子", /^(?:径|サイズ|の(?:大きさ|サイズ|成長|粒|径))/],
-  // People are called so too, 二神さん, but with 様 these are gods, a holy tree and a shrine.
-  ...["二神", "三神", "神木", "本宮"].map((word): [string, RegExp] => [word, /^(?:様|さま)/]),
+  ["藤本", /^(?:植物|性)/],
+  ["郁子", /^の[実木花]/],
+  // A bear cub and a shape. 小熊先生 and 三角君 are persons.
+  ["小熊", /^(?:ちゃん|くん|さん)/],
+  ["三角", /^さん/],
+  // People are called so too, 二神さん, but with 様 these are gods, a beast, a holy tree and a shrine.
+  ...["二神", "三神", "白沢", "白澤", "神木", "本宮"].map((word): [string, RegExp] => [
+    word,
+    /^(?:様|さま)/,
+  ]),
 ]);
 
 /** Common words that are persons before a title. Any other is the word: 一生君を守る, 正直君には, 照明さん and 英雄様. */
@@ -82,12 +93,12 @@ const CALLED_LIKE_COMMON_WORD = new Set(
 );
 /** Uncommon ones that are no person even so: words for somebody, 貴人さま, and those that can stand alone, 平生君は. */
 const NEVER_CALLED_SO = new Set(
-  "武人 貴人 美姫 家長 国司 大黒 五男 平生 七生 万代 千年 年子 太平".split(" "),
+  "武人 貴人 美姫 家長 国司 大黒 五男 平生 七生 万代 千年 年子 太平 高一 牧夫 楫取".split(" "),
 );
 
 /** A title behind a word, and not 様式, 様々, 様に, 君主, 氏族 or 氏名. Nor a profession, as 新人選手 and 宣伝部長 are words. */
 const TITLE_BEHIND_WORD =
-  /^(?:さん(?!ざん)|ちゃん(?!と)|くん(?!だり)|さま(?![ざよた])|先生|君(?![主臨子国王]|が代)|[様樣](?![式々子相態変な]|に[^、はも])|氏(?![名族神寺素])|殿(?![堂様内下])|[嬢孃])/;
+  /^(?:さん(?!ざん|さん|ぽ)|ちゃん(?!と)|くん(?!だり|せい)|さま(?![ざよた])|先生|君(?![主臨子国王]|が代)|[様樣](?![式々子相態変な]|に[^、はも])|氏(?![名族神寺素])|殿(?![堂様内下])|[嬢孃])/;
 
 interface NameRow {
   kanjiForm: string | null;
