@@ -94,6 +94,7 @@ module.exports = {
       "expo-router",
       "expo-updates",
       "./plugins/with-pod-deployment-target",
+      "./plugins/with-ios-scene-life-cycle",
       [
         "expo-splash-screen",
         {
