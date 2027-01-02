@@ -134,7 +134,9 @@ vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
   const answer =
     h.tokenStatus === 200
       ? { jwt: h.token, url: `libsql://${user}` }
-      : { error: `Try again in ${Date.now()} ms.` };
+      : h.tokenStatus === 503
+        ? { error: "Syncing is not available at the moment.", code: "sync_unavailable" }
+        : { error: `Try again in ${Date.now()} ms.` };
   return new Response(JSON.stringify(answer), { status: h.tokenStatus });
 });
 vi.stubGlobal("__expoSqliteCloseVFS", async () => {
@@ -1597,6 +1599,88 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await inCloud()).toEqual([]);
     });
 
+    const renewal = "fetch failed: Error: Syncing is not available at the moment.";
+    const blocked = () =>
+      Object.assign(new Error("Operation was blocked"), { name: "LibsqlError", code: "BLOCKED" });
+    it.each([
+      ["the server gives no access", null, null],
+      // As the client wraps what came instead of a new token.
+      ["it gives none in place of one that has run out", "execute", () => new Error(renewal)],
+      ["the host refuses reads", "execute", blocked],
+      ["the host refuses writes", "migrate", blocked],
+    ] as const)("needs no cloud if %s", async (_, method, refusal) => {
+      h.deleteAccount = async () => {
+        throw new Error("try later");
+      };
+      await signIn();
+      const { client, db } = h.clouds.ann;
+      if (!method) setUser(null);
+      await pass(20_000);
+      const refuse = () => {
+        if (method) return vi.spyOn(client, method).mockRejectedValue(refusal());
+        h.storage.delete("turso_token_ann");
+        h.tokenStatus = 503;
+        return { mockRestore: () => void (h.tokenStatus = 200) };
+      };
+      const access = refuse();
+      if (!method) setUser("ann");
+      await pass(20_000);
+      const before = [await rows(h.device), await rows(db)];
+      h.alerts.length = 0;
+      await deleteAccount();
+      expect(h.alerts).toEqual([
+        expect.stringMatching(/not deleted: try later\s+Your data may no longer be in the cloud/),
+      ]);
+      expect([await rows(h.device), await rows(db)]).toEqual(before);
+
+      // Clerk refused, so the account goes on as before once there is access.
+      access.mockRestore();
+      await h.device.runAsync(
+        "INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms, total_items, correct_count) VALUES ('s', 's', 'x', ?, 0, 1, 1)",
+        [new Date().toISOString()],
+      );
+      act(() => h.app.sync.markDirty());
+      await pass(3 * 60_000);
+      expect(h.app.sync.lastError).toBeNull();
+      expect(await rows(db)).toEqual(before[0]);
+      expect(await inCloud()).toContain("practice_sessions");
+
+      h.alerts.length = 0;
+      h.deleteAccount = async () => setUser(null);
+      if (!method) setUser(null);
+      await pass(20_000);
+      refuse();
+      if (!method) setUser("ann");
+      await pass(20_000);
+      await deleteAccount();
+      expect(h.user).toBeNull();
+      expect(h.alerts).toEqual([
+        expect.stringMatching(/^Your account is deleted.* server now deletes .* cloud by itself/),
+      ]);
+      expect(await rows(h.device)).not.toEqual(before[0]);
+      expect([...h.storage.keys()]).toEqual([]);
+    });
+
+    it("sends all again at once if the account stays, also after hours without the cloud", async () => {
+      await signIn();
+      const { client, db } = h.clouds.ann;
+      const before = await rows(h.device);
+      const blocked = Object.assign(new Error("blocked"), { code: "BLOCKED" });
+      const refused = vi.spyOn(client, "execute").mockRejectedValue(blocked);
+      // The next try is hours away by then.
+      await pass(5 * 60 * 60_000);
+      refused.mockRestore();
+      let left: string[] | undefined;
+      h.deleteAccount = async () => {
+        left = await inCloud();
+        throw new Error("try later");
+      };
+      await deleteAccount();
+      expect(left).toEqual([]);
+      await pass(60_000);
+      expect(await rows(db)).toEqual(before);
+    });
+
     it.each([
       ["with the data here", false],
       ["also if the data here cannot be cleared", true],
@@ -1682,7 +1766,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await deleteAccount();
       expect(h.alerts).toHaveLength(1);
       expect(seen()).toContain("Your account was not deleted: try later");
-      expect(seen()).toContain("no longer in the cloud");
+      expect(seen()).toContain("may no longer be in the cloud");
       expect(left).toEqual([]);
       expect([await rows(h.device), await marks()]).toEqual(before);
       expect(await getDataOwner(h.device)).toBe("ann");
