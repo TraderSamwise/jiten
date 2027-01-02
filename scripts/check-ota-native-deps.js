@@ -71,6 +71,17 @@ function isNativePackage(name) {
   }
 }
 
+/**
+ * Loaded only after the app has seen that the build has the native part, so that builds from before
+ * can have its JavaScript. Each with the tests that hold that.
+ */
+const ASKED_FOR_FIRST = new Map([
+  [
+    "expo-apple-authentication",
+    "test/build-without-apple.test.ts and test/provider-sign-in.test.tsx",
+  ],
+]);
+
 const PLATFORM = "ios"; // The only one that gets updates, see eas-release.config.json.
 // Settings in package.json that pods read while they are installed.
 const NATIVE_KEYS = ["expo", "op-sqlite", "codegenConfig", "reanimated", "worklets"];
@@ -241,6 +252,11 @@ async function main() {
     const installed = readJson(installedPath).version;
 
     const inBuild = buildLock.get(`${name}@${asked[name]}`) ?? buildLock.get(name);
+    if (!inBuild && ASKED_FOR_FIRST.has(name)) {
+      const tests = ASKED_FOR_FIRST.get(name);
+      console.log(`${name}: not present in build ${buildNumber}, which ${tests} allow for`);
+      continue;
+    }
     if (!inBuild) {
       drift.push(
         `${name}: not present in build ${buildNumber} — it has no native code on the device`,

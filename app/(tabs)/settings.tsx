@@ -32,6 +32,7 @@ import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
 import { getAudioVersion } from "@/db/dict-download";
 import { resetDictionary } from "@/lib/reset-dictionary";
+import { reloadApp } from "@/lib/restart-app";
 import { useDatabase } from "@/db/provider";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { AiSettingsCard } from "@/components/AiConsent";
@@ -247,7 +248,7 @@ export default function SettingsScreen() {
         alert("Update downloaded", "App will restart to apply the update.");
         setTimeout(async () => {
           try {
-            await Updates.reloadAsync();
+            await reloadApp();
           } catch {
             alert("Restart failed", "Please restart the app manually.");
           }

@@ -143,6 +143,7 @@ export const STUBS: Record<string, string> = {
   "@/lib/hydrate-user-stores": `export const hydrateUserStores = async () => {};`,
   "@/lib/sentry": `export const captureException = () => {};`,
   "@/components/LateLibraryNotice": `export const LateLibraryNotice = () => null;`,
+  "@/components/LostLibraryNotice": `export const LostLibraryNotice = () => null;`,
   "@/components/FirstSyncNotice": `export const FirstSyncNotice = () => null;`,
   "@/components/BackgroundDownloadBanner": `export const BackgroundDownloadBanner = () => null;`,
   "@/components/SyncButton": `export const SyncButton = () => null;`,
@@ -150,6 +151,7 @@ export const STUBS: Record<string, string> = {
   "expo-constants": `
     export default { expoConfig: { extra: ${JSON.stringify(appConfig.expo.extra)} } };`,
   "@clerk/clerk-expo": `export const useSignUp = () => ({ isLoaded: true });`,
+  "@/components/auth/ProviderButtons": `export const ProviderButtons = () => null;`,
   "@/components/ui/button": `
     export const Button = ({ label, onPress }) => <button onClick={onPress}>{label}</button>;`,
   "@/components/ui/input": `
