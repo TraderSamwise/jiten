@@ -12,6 +12,7 @@ import {
   AUTO_NAME_OVERRIDE_MIN_LENGTH,
   AUTO_NAME_ONLY_WITH_EXACT_WORD_CONFIDENCE,
   computeAutoNameConfidence,
+  isDominantNameReading,
   isWordsWithNo,
   AUTO_NAME_IN_HIRAGANA_MIN_SEEN,
   nameMayOverrideShorterWord,
@@ -73,6 +74,7 @@ import { tapInOldForms } from "./lookup-old-forms";
 import { nameBeforeNumeral } from "./before-a-count";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
+import { hasTitleBehind, isPersonOverWord, mayBePersonWithTitle } from "./names-by-hand";
 import { personInText, type TextNear } from "./person-names";
 import {
   isOtherwiseAPerson,
@@ -2010,12 +2012,20 @@ function chooseAutoLookupVariants(
       ? [bestName, taggedWord]
       : [taggedWord];
   }
-  const place =
-    bestName.matchedText === taggedWord.matchedText && placeOverWord(bestName.matchedText, behind);
-  if (place && bestName.nameMatches?.[0]?.kana === place)
-    return taggedWord.entries[0]?.kana[0]?.text === place
-      ? [taggedWord, bestName]
-      : [bestName, taggedWord];
+  const isSame = bestName.matchedText === taggedWord.matchedText;
+  const nameKana = bestName.nameMatches?.[0]?.kana ?? "";
+  const isWordReadSo = taggedWord.entries[0]?.kana[0]?.text === nameKana;
+  const place = isSame && placeOverWord(bestName.matchedText, behind);
+  if (place && nameKana === place)
+    return isWordReadSo ? [taggedWord, bestName] : [bestName, taggedWord];
+  // As on the page, 正子 まさこ and 大作君 だいさく.
+  const isTitled = () =>
+    hasTitleBehind(behind) &&
+    mayBePersonWithTitle(bestName.matchedText) &&
+    isDominantNameReading(nameReadingDominance(bestName));
+  if (isSame && !place && !isWordReadSo)
+    if (isPersonOverWord(bestName.matchedText, nameKana) || isTitled())
+      return [bestName, taggedWord];
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
   const nameConfidence = computeAutoNameConfidence(

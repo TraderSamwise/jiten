@@ -9,6 +9,8 @@ import { toHiragana } from "wanakana";
 import {
   AUTO_NAME_ONLY_CONFIDENCE,
   computeAutoNameConfidence,
+  isDominantNameReading,
+  NAME_SEEN_OFTEN,
   nameMayOverrideCount,
   nameMayOverrideShorterWord,
   PROFESSION,
@@ -66,6 +68,12 @@ import { readingOfHou } from "./hou-or-kata";
 import { mayBeReadByPlace, readingInPlace } from "./reading-in-place";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
+import {
+  asSeenToday,
+  hasTitleBehind,
+  isPersonOverWord,
+  mayBePersonWithTitle,
+} from "./names-by-hand";
 import { goesPastNoun } from "./noun-before-particle";
 import { personsReadOn } from "./person-names";
 import { isOtherwiseAPerson, isPersonBefore, placeOverWord, readingsOfPlaces } from "./place-names";
@@ -706,9 +714,13 @@ async function batchLookupNames(
     const matches = inOrder.map((row) => ({
       kanjiForm: row.kanji ?? surface,
       kanaForm: row.kana,
-      nameType: row.name_type,
       translation: row.translation,
-      freq: row.name_freq ?? null,
+      ...asSeenToday({
+        kanjiForm: row.kanji,
+        kana: row.kana,
+        nameType: row.name_type,
+        freq: row.name_freq ?? null,
+      }),
     }));
     result.set(surface, matches);
   }
@@ -1340,8 +1352,9 @@ export async function resolveFuriganaBatch(
       !!bestNameMatch &&
       (!bestWordMatch
         ? true
-        : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
-          (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
+        : isPersonOverWord(surface, bestNameMatch.kanaForm) ||
+          ((bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
+            (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE));
     const countOfName = useName ? namesAsCounts.get(countLikeName(surface) ?? "") : undefined;
     const nameShown = persons.get(surface) ?? bestNameMatch;
     const chosen = useName ? nameShown : bestWordMatch?.match;
@@ -1376,9 +1389,13 @@ export async function resolveFuriganaBatch(
       }
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
+      if (seen === 0 && !bestNameMatch.isPlace) entry.isNameNeverSeen = true;
       // Many given names of today are listed without a class, 颯太.
       if (/given|fem|masc|person|unclass/.test(nameShown?.nameType ?? "")) entry.isGivenName = true;
     } else if (bestWordMatch) {
+      const isSettled =
+        !!bestNameMatch && isDominantNameReading(nameReadingDominance(bestNameMatch, nameMatches));
+      if (isSettled && mayBePersonWithTitle(surface)) entry.asTitled = bestNameMatch.kanaForm;
       entry.wordJlpt = bestWordMatch.match.jlptLevel ?? levelOfPart(surface) ?? undefined;
     }
     if (isCommonWord) entry.isCommonWord = true;
@@ -2043,6 +2060,7 @@ export function applyFuriganaToHtml(
             readingOfThis(surface, textBehind) ??
             placeOverWord(surface, textBehind) ??
             (entry.asPerson && isPersonBefore(textBehind) ? entry.asPerson : null) ??
+            (entry.asTitled && hasTitleBehind(textBehind) ? entry.asTitled : null) ??
             (surface.endsWith("方")
               ? readingOfHou(
                   surface,
@@ -2340,8 +2358,6 @@ function isRareWordCutByWord(
   return from > 0 && isCutFrom(from, word, text, furiganaMap, mayEndAt);
 }
 
-/** A name seen so often is one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
-const NAME_SEEN_OFTEN = 20;
 /** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 横浜市中区. */
 const END_OF_NAME =
   /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿|岸))/u;
@@ -2387,10 +2403,52 @@ function isNameCutByWord(
   if (entry.isGivenName && BEHIND_GIVEN_NAME.test(line.slice(name.length))) return false;
   // Polite for 伝える and 伝わる, and not the name お伝.
   if (/^お伝(?:え|わり)/.test(text)) return true;
+  // 日本 and 山岳会 in 日本山岳会. But 岳 alone is somebody, 内山岳さん.
+  if (name.endsWith("山") && /^岳\p{Script=Han}/u.test(line.slice(name.length))) return true;
   if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;
   return (
-    isCutByWord(name, text, furiganaMap) || endsInOthersNumeral(name, line, entry, furiganaMap)
+    isCutByWord(name, text, furiganaMap) ||
+    isCutByAnyWord(name, text, entry, furiganaMap, line) ||
+    endsInOthersNumeral(name, line, entry, furiganaMap)
   );
+}
+
+/** What stands before a noun and is no part of it: 大|遠忌, 二|町歩 and 今|金欠. */
+const BEFORE_NOUN = /^[大小新古本今又尚唯皆其是御総各元一二三四五六七八九十]/;
+
+/** What goes with any name, though 平家 is a word in 七平家, 義兄弟 in 三義兄弟, 土橋 in 三土橋 and 町着 in 大町着. */
+const BEHIND_ANY_NAME =
+  /^(?:[家着発行産線城橋町村館寺駅港組]|兄弟|姉妹|夫[妻婦人]|一家|博士|投手|議員|知事|大臣|将軍|上人|法師|方面|工場|銀行|大学)/;
+
+/**
+ * Whether a word in kanji that is not common begins in the name and runs on, behind the longest word in front. One of three
+ * kanji or more always cuts it, 太平記 in 本|太平記, but 太郎 and 三郎 end names. One of two only behind `BEFORE_NOUN`, as 良家
+ * is no word in 深良家, or where it is a count and nobody was seen with the name: 米|一升 and 縦|一列.
+ */
+function isCutByAnyWord(
+  name: string,
+  text: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  line: string,
+): boolean {
+  const behind = line.slice(name.length);
+  if (BEHIND_ANY_NAME.test(behind) || isPersonBefore(behind)) return false;
+  const kanji = /^\p{Script=Han}+/u.exec(text)?.[0] ?? "";
+  let from = name.length - 1;
+  while (from > 1 && !furiganaMap.has(name.slice(0, from))) from--;
+  const isOfCount = name.length === 2 && !!entry.isNameNeverSeen && ENDS_IN_ONE_NUMERAL.test(name);
+  for (let to = name.length + 1; to <= kanji.length; to++) {
+    const word = kanji.slice(from, to);
+    const found = furiganaMap.get(word);
+    if (!found || found.isName || found.fullKanjiForm !== word) continue;
+    // 三万一 in 憲三万一 is a number, and 三一 in 憲三一行 none.
+    if ([...word].every(isOfNumber)) continue;
+    const isLong = word.length > 2 && !word.endsWith("郎");
+    const mayCut = isLong || isOfCount || (from === 1 && BEFORE_NOUN.test(name));
+    if (mayCut && !isCutByWord(word, text.slice(from), furiganaMap)) return true;
+  }
+  return false;
 }
 
 /** A numeral that a name ends in, and no number, 百八. */

@@ -2541,7 +2541,6 @@ With names off nothing changes in the three samples, with counters on or off, no
 | 颯太子, 颯真似     | 颯 太子, 颯 真似      | a name of today before the rest of a word                                 |
 | 百恵みたい, 涼平ら | 百 恵み, 涼 平ら      | みたい is also the end of 今飲みたい, and ら that of 平らな               |
 | 雪降ってほしい     | 雪降, as before       | the table has ゆきこ as a given name, and those stay before って          |
-| 日本山岳           | 日本山, as before     | 日本 is no reading that 日本山 ひもとやま begins with                     |
 | 取上る, 振廻して   | 取 上る, 振 廻し      | names that had the reading of the verb or nearly so                       |
 
 A pin on 家 is not used in 江本家 any more, since 本家 begins before it, as with any longer word. An extended database without the counts
@@ -2567,9 +2566,6 @@ broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing
 
 **Left as they are:**
 
-- 陽斗 reads ひと. The table has あきと, はると, ひと and ひなと without a count, and only ひと has a class, which goes first. No rule can tell that はると is
-  meant: that needs counts of names of today.
-- 日本山岳会 has 日本山, as in the table above. It is in two lines of all the texts.
 - な子 in 真面目な子 and その子 are names of the table too. The reading is the same, なこ and そのこ.
 - か乃愛 in とか乃愛 has か乃 かの.
 - 彼ト美シイ and 此ノ村ニ, as old texts write, still have とみ and のむら: names in katakana are found by their hiragana, and ト沢 and ニ美 are names too.
@@ -4186,7 +4182,7 @@ the 90 places 86 are right, and none was. Without names it is 39 and 97: a name 
 **Left as they are**, as the texts mean the word or the person: 高山, 平野, 川口, 青梅, 国立, 取手, 中原, 南国, 北上, 日向, 上京, 御所, 中間, 出水 and 三次; 古河, as 古河財閥 and most people are ふるかわ; 熊谷, 三田, 竹田, 麻生, 角田, 長田, 柏原, 八代 and 新城; 豊島, which is mostly a person,
 とよしま, and 秦野, as 秦野屋 はたのや is a merchant in 89 of 92.
 
-**Rejected: every uncommon word gives way to a name that many people have.** 洋行, 山上, 正子 and 和人 are the words in the texts.
+**Rejected: every uncommon word gives way to a name that many people have.** 洋行, 山上 and 和人 are the words in the texts. 正子 is a person there, and some 30 such names are read by hand since, see "Names read by hand".
 
 ### 戦い|で is no そよいで, and 雪|がない no すすがない
 
@@ -4341,6 +4337,57 @@ A reader who did not know which reading was which judged each of the 137 names o
 關羽 in old kanji stays two kanji on the page.
 
 **Rejected:** the **given name before the unclassed** person everywhere. It mends 信西, 重源 and 四明 and loses 相国 しょうこく and 大仙 たいせん: in the Chinese works 97 places right instead of 149, by the ruby.
+
+### Names read by hand, 陽斗 and 正子, and 日本|山岳会
+
+2027-01-02, JTN-268. With names on, 陽斗 was ひと, 正子 しょうし, "midnight", and 日本山岳会 had the mountain 日本山 ひもとやま. All texts were rendered as the reader asks, names on and counters off: 65,849 different lines
+of books and all of Tatoeba. A tap asks the same.
+
+| kind                                                               | places in the books | in Tatoeba |
+| ------------------------------------------------------------------ | ------------------: | ---------: |
+| a usual reading that the counts do not know, 蓮太郎 was はすたろう |                 347 |          0 |
+| a person in the kanji of a word, 正子 and 本田 ほんでん            |                 514 |         29 |
+| the same before a title only, 大作君 たいさく                      |                 175 |          9 |
+| a name that ends inside a word, 本太\|平記                         |                 142 |          9 |
+
+These 1,178 places are in 69 works, and few names make up most of them: 蓮太郎 183, 竜之助 164, 修造 159, 大作君 142. Each was read, and five are worse.
+
+**The usual reading** (`USUAL_READING`). A reading that people were seen with always goes before one without a count, so what is left is the names that hardly anybody was seen with. Of 245 names of children that
+published lists of 2024 and 2025 print with a reading, 101 were read so, and 120 are now. 93 have a reading that the data does not have, 結翔 ゆいと and 咲茉 えま. Listed are names seen three times at most, and
+竜之助 of Daibosatsu Pass, たつのすけ.
+
+**A person over a word** (`PERSON_OVER_WORD`). Of 29 words 24 are persons at every place in the texts, or the word is read so too, 大石 and 山下, but for 牧野 below. Five are in no text and rest on the counts alone: 郁子 むべ, 清美 せいび, 俊彦 しゅんげん, 勇夫 ゆうふ and 竜馬 りゅうめ. 立花, 武夫, 純一 and 山中 are words there, and 麻衣 is a dress. So they are
+persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are 531, and each was looked at: 19 are words for somebody, 博士さま, 次男さん and 八幡様, and stay (`SAID_OF_SOMEBODY`). One kanji is left out, 神さま and
+金さん, and so is a profession, 新人選手.
+
+**A name that ends inside a word.** `isCutByWord` asks for a common word. Any word in kanji cuts a name now that fewer than 20 people were seen with, if it
+
+- has three kanji or more and is no 太郎 or 三郎: 本|太平記, 日本|大空襲 and 中|鹿児島,
+- or has two and stands behind 大, 小, 新, 本, 今, 又, 御, a numeral and the like: 大|遠忌, 二|町歩 and 今|金欠,
+- or is a count behind a name that nobody was seen with: 米|一升, 縦|一列.
+
+It does not where a title, 家, 兄弟, 工場, 着 or a kind of place follows, 七平家, 三義兄弟 and 大町着. Nor is a shorter cut taken: 小伝馬船 stays 小伝馬, as it would be 小伝. No mountain stands before 岳, so 山岳 cuts 日本山, though 日本 alone is read otherwise.
+
+With names off nothing changes: 480,532 parts of the texts up to 8 characters have the same entry, and 67,797 lines the same page, with counters on and off. `sweep:render` changes in 2 of 100 chunks, both at 神田, as it looks names up and then hides them. The reader never
+does, and with its options none changes. `check:tap-consistency` is the same. Of 7,500 taps at random 5 change, all on these names.
+
+**Accepted:**
+
+| text                 | now                | right                                                       |
+| -------------------- | ------------------ | ----------------------------------------------------------- |
+| 牧野の一戦           | まきの             | ぼくや, a battle in old China                               |
+| 白鳥氏, of 正宗白鳥  | しらとり           | はくちょう, as he wrote under it                            |
+| 新井勝利氏           | かつとし           | しょうり, a painter                                         |
+| 二口三口取交している | 三 口取            | 三口 取交し                                                 |
+| 本町筋に出た         | 本 町筋            | 本町 筋                                                     |
+| 白水君               | しろうず           | neither is right, nor was しろみず                          |
+| 今里山, 千本街道     | 今 里山, 千 本街道 | made up: 146 of 490,000 seldom names before one of 90 words |
+
+**For the dictionary, not done here:**
+
+- **Nobody was seen with 47,617 spellings of several readings.** The readings of their kanji in the names that people were seen with can rank them, 斗 と and 菜 な. Of 6,342 given names taken out of the counts the first entry is right for 2,776 and the best by kanji for 4,707,
+  if it has to be four times as likely. It would change 6,651 of 19,237 given names, 歳三 さいぞう to としぞう, so it belongs in the data. Not for places: of 42 that the ruby of the books can judge 22 were better and 20 worse.
+- **290 entries have two spellings in one field**, "高木, 髙木", and no page finds them. So 高木 is たかき, with 25 people, and たかぎ with 278 is lost, as are 辻本 つじもと and 松崎 まつざき.
 
 ### A name gives way where its letters are other words
 

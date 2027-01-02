@@ -4,6 +4,7 @@ import type { ReaderSqlDb } from "./backend";
 import { nameReadingDominance, stripOkurigana } from "./furigana";
 import { normalizeDigitsToKanji } from "./numerals";
 import { lookupExactJapanese, lookupExactName } from "./lookup-db";
+import { isUsualReading } from "./names-by-hand";
 import type { NameMatch } from "./furigana";
 
 /**
@@ -148,7 +149,7 @@ async function nameCandidates(
       // Zero is not evidence against a reading — an uncounted one has not been
       // observed, not observed never. So it carries no count at all.
       note:
-        dominance && row.freq != null
+        dominance && row.freq != null && !isUsualReading(row.kanji, row.kana)
           ? `${row.freq} of ${dominance.total} sighting${dominance.total === 1 ? "" : "s"}`
           : undefined,
     };
