@@ -220,15 +220,16 @@ interface MeaningRoom {
   answer: CardFace[];
   /** Of the card. */
   height: number;
-  /** Than a card is where it has room. */
-  isLower: boolean;
   fontScale: number;
   /** Of NativeWind, which is less on phones. */
   rem: number;
   isTablet: boolean;
 }
 
-/** The most lines that a meaning can have on the back, by the side it is on, or the rest is cut off. */
+/** In the answer on a phone, of text in its usual size. */
+const LINES = 4;
+
+/** The most lines that a meaning can have on the back, by the side it is on. The back scrolls. */
 export function linesOfMeaning(card: MeaningRoom) {
   const { question, answer, fontScale } = card;
   const faces = [...question, ...answer];
@@ -238,13 +239,13 @@ export function linesOfMeaning(card: MeaningRoom) {
     if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
   const linesIn = (height: number) =>
     Math.max(1, Math.floor(height / (backLineHeight("english") * fontScale)));
-  const fitting = linesIn(room - PADDINGS);
   // Nobody knows how long a story is.
   const hasStory = faces.includes("mnemonic");
-  const most = card.isTablet && !hasStory ? fitting : 4;
+  // With larger text a line holds less, so that the same meaning has more of them.
+  const least = Math.ceil(LINES * Math.max(1, fontScale));
   return {
-    inAnswer: card.isLower ? Math.min(most, fitting) : most,
-    // All that can be seen, into the padding, as it had no limit before there was this one.
+    inAnswer: card.isTablet && !hasStory ? Math.max(least, linesIn(room - PADDINGS)) : least,
+    // So that the answer below is in view. All that can be seen, into the padding.
     inQuestion: hasStory ? undefined : linesIn(room),
   };
 }

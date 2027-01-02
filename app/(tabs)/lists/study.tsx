@@ -10,6 +10,7 @@ import {
   AppState,
   useWindowDimensions,
   type PlatformIOSStatic,
+  ScrollView,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
@@ -640,6 +641,12 @@ const StudyCardView = React.memo(
     // Per-card flip animation
     const flipProgress = useSharedValue(initialFlipped ? 1 : 0);
     const [flipped, setFlipped] = useState(initialFlipped);
+    /** Of what is on the back. With large text it can be higher than the card. */
+    const [backHeight, setBackHeight] = useState(0);
+    const backRef = useRef<ScrollView>(null);
+    useEffect(() => {
+      if (flipped) backRef.current?.scrollTo({ y: 0, animated: false });
+    }, [flipped]);
     const prevInitialFlipped = useRef(initialFlipped);
 
     // React to parent changing flip state (voice recognition flip, or re-rate reset)
@@ -928,7 +935,6 @@ const StudyCardView = React.memo(
         question: renderableBackFront,
         answer: renderableBack,
         height,
-        isLower: height < CARD_HEIGHT,
         fontScale,
         rem: remOfClasses(),
         isTablet,
@@ -949,7 +955,16 @@ const StudyCardView = React.memo(
       const questionLines = (face: CardFace) =>
         face === "english" ? { numberOfLines: lines.inQuestion } : undefined;
       return (
-        <View className="items-center justify-center flex-1">
+        // As high as the card inside its border, so that what fits is where it was without it.
+        <ScrollView
+          style={{ alignSelf: "stretch" }}
+          contentContainerClassName="grow items-center justify-center"
+          contentContainerStyle={{ paddingHorizontal: 16 }}
+          ref={backRef}
+          // Before it is turned up, a finger on Android would scroll it unseen.
+          scrollEnabled={flipped && backHeight > height - 2}
+          onContentSizeChange={(_, contentHeight) => setBackHeight(contentHeight)}
+        >
           {renderableBackFront[0] &&
             renderBackFace(renderableBackFront[0], questionLines(renderableBackFront[0]))}
           {renderableBackFront.slice(1).map((face, i) => (
@@ -977,7 +992,7 @@ const StudyCardView = React.memo(
               </View>
             ))}
           </View>
-        </View>
+        </ScrollView>
       );
     }
 
@@ -1074,7 +1089,7 @@ const StudyCardView = React.memo(
         >
           <Card
             className="flex-1 items-center justify-center bg-secondary dark:bg-neutral-900"
-            style={{ overflow: "hidden", padding: 16 }}
+            style={{ overflow: "hidden", padding: 0 }}
           >
             {renderOverlays()}
             {renderBack()}
@@ -3903,7 +3918,7 @@ function StudyScreen() {
         behavior="padding"
         enabled={isTablet || (Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad)}
       >
-        <GestureDetector gesture={composedGesture}>
+        <GestureDetector gesture={composedGesture} touchAction="pan-y">
           <View
             style={{
               overflow: "hidden",

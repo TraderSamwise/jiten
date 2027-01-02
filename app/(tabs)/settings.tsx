@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { Platform, ScrollView, useWindowDimensions, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import { useAtom } from "jotai";
 import { useRouter } from "expo-router";
@@ -51,7 +51,8 @@ import { withPickedFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatDownloadedDataDebugLines } from "@/lib/settings-debug";
-import { useSidePadding } from "@/lib/use-container-width";
+import { useIsTablet, useSidePadding } from "@/lib/use-container-width";
+import { cn } from "@/lib/utils";
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
@@ -140,6 +141,9 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
 
 export default function SettingsScreen() {
   const side = useSidePadding("page", "px-4");
+  const isTablet = useIsTablet();
+  /** Too large for three words beside each other on a phone. */
+  const isTextLarge = useWindowDimensions().fontScale > 1.6 && !isTablet;
   const [activeTheme, setActiveTheme] = useAtom(themeAtom);
   const [showRomaji, setShowRomaji] = useAtom(showRomajiAtom);
   const [showPitchAccent, setShowPitchAccent] = useAtom(showPitchAccentAtom);
@@ -317,7 +321,7 @@ export default function SettingsScreen() {
       <Card className="mb-4">
         <CardTitle className="text-base">Theme</CardTitle>
         <Separator className="my-2" />
-        <View className="flex-row gap-2">
+        <View className={cn("gap-2", !isTextLarge && "flex-row")}>
           {THEME_OPTIONS.map((opt) => {
             const active = activeTheme === opt.value;
             return (
@@ -328,7 +332,7 @@ export default function SettingsScreen() {
                 label={opt.label}
                 onPress={() => handleThemeChange(opt.value)}
                 selected={active}
-                className="flex-1"
+                className={isTextLarge ? undefined : "flex-1"}
               />
             );
           })}

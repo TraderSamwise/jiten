@@ -74,6 +74,7 @@ const app = (
         <Page />
         <LateLibraryNotice />
         <BackgroundDownloadBanner />
+        <BackgroundDownloadBanner inRow />
       </AccountQuestion>
     </SyncProvider>
   </UserDatabaseProvider>

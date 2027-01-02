@@ -651,13 +651,13 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 The website is at most 960 wide, the app on an iPad as wide as the window. From 744 on, an iPad mini held upright, most pages get no wider than they can be read (`COLUMN_WIDTHS` in `lib/use-container-width.ts`):
 
-- **500:** dialogs, signing in, and the pages before and after a game
-- **700:** settings and statistics
-- **800:** words, kanji, search results, lists, the library and the steps of a course, but for the one to draw in
+- **500:** dialogs, signing in, the sheet for a reading, and the pages before and after a game
+- **700:** settings, those of the reader too, and statistics
+- **800:** words, also in the popup of a book, kanji, search results, lists, the library and the steps of a course, but for the one to draw in
 
-Below 744, on phones and in most parts of a split screen, no page is limited, and a dialog only on the website. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the popup of a book, the sheet for a reading and the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
+Below 744, on phones and in most parts of a split screen, no page is limited, and a dialog only on the website. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
 
-**In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. A meaning has as many lines on the back as fit, so that the answer stays in view below one that was asked; as the answer itself it has four at most on phones (`linesOfMeaning()` in `lib/card-faces.ts`). A card with a story gives it no number of lines, as nobody knows how long that is; the meaning above it is still shortened. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, by padding as the other behavior of `KeyboardAvoidingView` never settles on Android once the window was turned, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
+**In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. The back scrolls from its top where it is higher than the card, as with large text, and is in the middle of it otherwise. A meaning that was asked has as many lines there as fit, so that the answer stays in view below it; as the answer it has four on phones, or as many as the same words need in larger text, and on tablets what fits if that is more (`linesOfMeaning()` in `lib/card-faces.ts`). A card with a story gives it no number of lines, as nobody knows how long that is; the meaning above it is still shortened. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, by padding as the other behavior of `KeyboardAvoidingView` never settles on Android once the window was turned, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
 
 No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, if one sticks out of its box, or if the wheel cannot bring a button into a window of 600 by 480. It opens the pages that it lists, and none that needs an account, a course or the network. It says at its top how to run it.
 
@@ -1657,14 +1657,14 @@ On native, background downloads are WiFi-gated. The full dictionary and the cour
 
 ### Sync UI (`components/BackgroundDownloadBanner.tsx`)
 
-A slim progress bar + label displayed above the tab bar (native) or below the navbar (web):
+A slim progress bar + label:
 
 - **Syncing**: blue progress bar with phase labels ("Syncing — Uploading lists...")
 - **Background download**: progress bar with download label and percentage
 - **Sync error**: red bar, dismissed after 15 seconds or when the next sync starts
 - **Silent sync**: progress bar hidden entirely (timer-based syncs)
 
-Nothing of it can be tapped, as it lies over the page or in the strip of the home bar.
+It covers nothing. Progress has one line in a strip that is free anyway: that of an iPhone's home bar, or the one between the tabs and the title on the web. There it grows no further than the strip, and is shortened at its end. Where there is no such strip, as on an iPhone with a home button and on Android, it has a row above the tabs on the first page of each tab, and further in only the bar, as a book or a study session keeps its room. A message, which is a failed sync or a wait for the last account, can be long, so it always has a row, as high as its text, above the tabs on phones and at the bottom on the web. So the banner is mounted twice, for the strip in `app/_layout.tsx` and for the row in `app/(tabs)/_layout.tsx`, and each shows only what is for its place.
 
 **A library that does not open** is told by `components/LateLibraryNotice.tsx`, as every page then waits without a word. It comes after 30 seconds without a database (`isLibraryLate` of the sync provider), whatever holds it up: the opening itself, work of the last account, or the check whose data it is. It does not come while the account's question is open, nor once the user went on without the library. An upgrade of a database with two years of data, with every index and both repairs still to be made, took 18 seconds on a busy disk and under one in memory. "Try again" starts the app anew (`restartApp()`), since another try beside the first would wait for the same thing, and the library still opens by itself if it can. While work of the last account is being saved the notice says so, and that what is not saved yet is lost then. It never offers a reset.
 

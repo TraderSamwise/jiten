@@ -1088,7 +1088,7 @@ function TypingGameScreen() {
           onStart={() => startGame()}
         >
           <View className="gap-3 mb-6">
-            <View className="flex-row items-center justify-between">
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
               <Text className="text-base text-foreground">Furigana</Text>
               <SegmentedControl
                 options={[
@@ -1166,7 +1166,7 @@ function TypingGameScreen() {
             }}
           >
             <Pressable pressedBy="pointer" onPress={() => inputRef.current?.focus()}>
-              <View className="flex-row flex-wrap">
+              <View className="flex-row flex-wrap items-end">
                 {words.map((word, i) => (
                   <WordBlock
                     key={word.entry.id}

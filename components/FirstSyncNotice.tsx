@@ -6,8 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { useSync } from "@/db/sync-provider";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
-import { useIsUnderBanner } from "@/hooks/useIsUnderBanner";
-import { useShowsSyncError } from "@/hooks/useShowsSyncError";
 
 const SAYS =
   "The lists and books in your account are not here yet, as Jiten could not reach the cloud. It keeps trying, and they come by themselves.";
@@ -21,16 +19,10 @@ export function FirstSyncNotice() {
   const segments = useSegments() as string[];
   // A start at "/" has expo-router put other tabs below the ones in use.
   const isOnScreen = useIsFocused();
-  const isUnderBanner = useIsUnderBanner(useShowsSyncError());
   // A try that the user sees has the banner.
   const isTrying = syncStatus === "syncing" && !isSilentSync;
   const isShown =
-    isFirstSyncLate &&
-    isOnScreen &&
-    !isTrying &&
-    !isUnderBanner &&
-    segments[0] === "(tabs)" &&
-    segments.length === 2;
+    isFirstSyncLate && isOnScreen && !isTrying && segments[0] === "(tabs)" && segments.length === 2;
 
   // Once, and not each time that a page with it comes back.
   const [isTold, setIsTold] = useState(false);

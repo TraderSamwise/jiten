@@ -2,7 +2,7 @@
 
 /** What gives way in a low window. No test page here is laid out: these are the sizes asked for. */
 import React from "react";
-import { act, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, type UserDb } from "./real-pages";
 
@@ -68,12 +68,13 @@ describe("a flashcard", () => {
 
   it.each([
     ["a phone", 375, 400, 4],
-    ["a low window", 600, 190, 3],
+    ["a low window", 600, 190, 4],
+    ["a phone with the largest text", 375, 325, 13, 3.1],
     ["an iPad", 820, 400, 12],
     ["an iPad with larger text", 820, 400, 8, 1.35],
     ["an iPad's keyboard", 1180, 220, 4],
   ])(
-    "has as many lines of a meaning as fit on %s",
+    "has the lines of a meaning that it can on %s",
     async (_, width, height, lines, fontScale = 1) => {
       windowOf(width, fontScale);
       await openPage(<StudyScreen />, { listId: "l" });
@@ -81,6 +82,43 @@ describe("a flashcard", () => {
       expect(linesOfMeaning()).toContain(lines);
     },
   );
+});
+
+describe("the back of a flashcard", () => {
+  const back = () => {
+    let at: HTMLElement | null = screen.getAllByText(/cat/).at(-1)!;
+    while (at && !/auto|hidden|scroll/.test(at.style.overflowY + getComputedStyle(at).overflowY))
+      at = at.parentElement;
+    return at!;
+  };
+  type LaidOut = HTMLElement & { __reactLayoutHandler?: (event: object) => void };
+  const content = () => back().firstElementChild as LaidOut;
+  const layOut = (height: number) =>
+    act(async () =>
+      content().__reactLayoutHandler!({ nativeEvent: { layout: { width: 300, height } } }),
+    );
+
+  it.each(["simple_srs", "srs", "add_order"])(
+    "scrolls from its top where it is higher than the card, once it is turned up: %s",
+    async (mode) => {
+      await userDb.runAsync(`UPDATE lists SET flashcard_mode = ? WHERE id = 'l'`, [mode]);
+      await useListsStore.getState().load(userDb);
+      await openPage(<StudyScreen />, { listId: "l" });
+      await layOut(430);
+      expect(getComputedStyle(back()).overflowY).toBe("hidden");
+      back().scrollTop = 20;
+      await act(async () => void fireEvent.click(screen.getByLabelText("Show answer")));
+      expect(getComputedStyle(back()).overflowY).toBe("auto");
+      expect(back().scrollTop).toBe(0);
+    },
+  );
+
+  it("does not scroll where it fits", async () => {
+    await openPage(<StudyScreen />, { listId: "l" });
+    await layOut(398);
+    await act(async () => void fireEvent.click(screen.getByLabelText("Show answer")));
+    expect(getComputedStyle(back()).overflowY).toBe("hidden");
+  });
 });
 
 describe("a typed card makes room for the keyboard", () => {
