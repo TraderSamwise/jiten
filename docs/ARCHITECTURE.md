@@ -1689,6 +1689,8 @@ On web a download from which nothing comes for 30 seconds fails (`fetchBody()`),
 
 A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up to twice more, after 3 and 8 seconds, or after its `retry-after` if that is at most a minute (`askAgainIfRefused()` in `lib/ask-again.ts`). GitHub says five minutes and often answers the next request, so a longer one is not waited for. A browser does not let the page read that header. After the third refusal the user is told why, with "Retry". Whoever asks keeps its claim while it waits, so a return to the app does not start the same download beside it.
 
+A start waits 5 seconds at most for a newer version of the app (`fallbackToCacheTimeout` in `app.config.js`, which only a new build changes), with the splash screen. One that comes later is stored and opens as below.
+
 A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
