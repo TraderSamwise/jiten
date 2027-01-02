@@ -25,7 +25,6 @@ import {
 const NOTE = `('${LETTER_SIZE_KEY}' || books.id)`;
 /** SQL for a book whose size was chosen here, which the cloud has yet to hear. */
 export const HAS_NEW_SIZE = `${NOTE} IN (SELECT key FROM sync_meta)`;
-const IS_UNSURE = `('${SIZE_UNSURE_KEY}' || books.id) IN (SELECT key FROM sync_meta)`;
 
 export const saveLetterSize = (db: WrappedUserDb, bookId: string, size: number): Promise<void> =>
   writeForSure(db, async (tx) => {
@@ -190,18 +189,20 @@ export async function settleLetterSizes(
       // A try before this one may have asked a cloud that had no such book yet. Another device has
       // sent it since, with another size under the same date.
       else if (isUnsent || unsure.has(id)) {
-        // Not if another window has taken or sent a later one meanwhile, which dates the book and
-        // ends its being unsure. A page that is turned only dates it.
+        // Not if another window has taken or sent a later one meanwhile. That dates the book, and
+        // ends or changes the note of an unsure one. A page that is turned only dates it.
         const take = `UPDATE books SET font_size = ?
-          WHERE id = ? AND font_size IS ? AND (updated_at = ? OR ${IS_UNSURE})
-            AND NOT ${HAS_NEW_SIZE}`;
-        const args = [theirSize, id, size, updatedAt];
+          WHERE id = ? AND font_size IS ? AND NOT ${HAS_NEW_SIZE} AND (updated_at = ?
+            OR EXISTS (SELECT 1 FROM sync_meta WHERE key = ? AND value = ?))`;
+        const note = [SIZE_UNSURE_KEY + id, unsure.get(id) ?? ""];
+        const args = [theirSize, id, size, updatedAt, ...note];
         if (!(await ifRoom(() => db.runAsync(take, args)))) sure.delete(id);
       }
     }
     if (newer.length > 0 && !(await ifRoom(() => pull(newer)))) continue;
-    const forget = "DELETE FROM sync_meta WHERE key = ?";
-    for (const id of sure) await ifRoom(() => db.runAsync(forget, [SIZE_UNSURE_KEY + id]));
+    const forget = "DELETE FROM sync_meta WHERE key = ? AND value = ?";
+    for (const id of sure)
+      await ifRoom(() => db.runAsync(forget, [SIZE_UNSURE_KEY + id, unsure.get(id)!]));
   }
   if (noted !== "1" && isNoted) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
 
@@ -224,6 +225,7 @@ export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<vo
     if (!book || book.chosenAt !== chosenAt) continue;
     // By a later try, or a download that left the size alone. Noted first, as the app can be ended.
     if (book.updatedAt > at) await setSyncMeta(db, SIZE_UNSURE_KEY + key, at);
+    else await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [SIZE_UNSURE_KEY + key]);
     await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
       ...[LETTER_SIZE_KEY + key, chosenAt!],
     ]);

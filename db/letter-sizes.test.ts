@@ -772,7 +772,32 @@ describe("a letter size", () => {
       await expectAll({ place: 0, size: 31 }, phone, tablet);
     });
 
-    it("as another window has gone to another one and back meanwhile", async () => {
+    /** Another size and back, sent with a page that is turned during the upload. */
+    const goesAndReads = async (size: number) => {
+      await choose(tablet, 54);
+      await choose(tablet, size);
+      const turso = connect(server);
+      const during = Object.assign(Object.create(turso), {
+        migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+          await readTo(tablet, 7);
+          return turso.migrate(statements);
+        },
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+    };
+
+    it.each([
+      [
+        "as another window has gone to another one and back meanwhile",
+        0,
+        async () => {
+          await choose(tablet, 54);
+          await choose(tablet, 53);
+          await syncAll(tablet);
+        },
+      ],
+      ["nor if that made it unsure", 7, () => goesAndReads(53)],
+    ])("%s", async (_, place, change) => {
       await choose(phone, 30);
       await syncAll(phone);
       server = createSyncServer();
@@ -783,19 +808,18 @@ describe("a letter size", () => {
       await syncAll(phone);
       const during = asked(async (ask) => {
         const answer = await ask();
-        await choose(tablet, 54);
-        await choose(tablet, 53);
-        await syncAll(tablet);
+        await change();
         return answer;
       });
       expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
       await syncAll(tablet, phone, tablet);
-      await expectAll({ place: 0, size: 53 }, phone, tablet);
+      await expectAll({ place, size: 53 }, phone, tablet);
     });
 
     it.each([
       [
         "this device has gone to another one and back",
+        0,
         async () => {
           await choose(tablet, 54);
           await choose(tablet, 24);
@@ -804,12 +828,24 @@ describe("a letter size", () => {
       ],
       [
         "the other device has gone back to it",
+        0,
         async () => {
           await choose(phone, 24);
           await syncAll(phone, tablet);
         },
       ],
-    ])("nor if it was unsure, and %s meanwhile", async (_, change) => {
+      ["this device has, and is unsure anew", 7, () => goesAndReads(24)],
+      [
+        "this device has read on before it did",
+        5,
+        async () => {
+          await readTo(tablet, 5);
+          await choose(tablet, 54);
+          await choose(tablet, 24);
+          await syncAll(tablet);
+        },
+      ],
+    ])("nor if it was unsure, and %s meanwhile", async (_, place, change) => {
       await choose(tablet, 24);
       await arrivesLate();
       await syncAll(phone);
@@ -822,7 +858,7 @@ describe("a letter size", () => {
       });
       expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
       await syncAll(tablet, phone, tablet);
-      await expectAll({ place: 0, size: 24 }, phone, tablet);
+      await expectAll({ place, size: 24 }, phone, tablet);
     });
 
     it("nor if a page was read there, and this one was unsure", async () => {
